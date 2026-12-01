@@ -241,3 +241,4 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; margi
 .pos .inline { margin: 8px 0 0; } .pos details { margin-top: 6px; }
 .lot { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 10px; font-size: 13px; padding: 4px 0; color: var(--muted); align-items: center; }
 .filebtn { cursor: pointer; }
+.addlot .fromcash { grid-column: 1 / -1; margin: 0 0 6px; color: var(--ink); }

@@ -361,7 +361,8 @@ export function positions(lots, prices, manual = {}) {
     const r = by[t] ||= { t, cls: info.cls || l.cls || "other", name: info.name, qty: 0, cost: 0, qtyCosted: 0, fees: 0, lots: [] };
     if (!info.cls && l.cls) r.cls = l.cls;
     r.qty += +l.qty || 0; r.fees += +l.fee || 0; r.lots.push(l);
-    if (l.px != null && l.px !== "") { r.cost += (+l.qty || 0) * (+l.px); r.qtyCosted += +l.qty || 0; }
+    const px = t === "CASH" ? 1 : l.px;
+    if (px != null && px !== "") { r.cost += (+l.qty || 0) * (+px); r.qtyCosted += +l.qty || 0; }
   }
   const rows = Object.values(by).filter(r => r.qty > 0);
   for (const r of rows) {
@@ -370,11 +371,14 @@ export function positions(lots, prices, manual = {}) {
     r.priceSource = r.t === "CASH" || prices[r.t] != null ? "market" : manual[r.t] != null ? "manual" : r.avg != null ? "cost" : null;
     r.value = r.price ? r.qty * r.price : 0;
     r.costFull = r.qtyCosted === r.qty;
-    r.pl = r.costFull && r.t !== "CASH" ? r.value - r.cost - r.fees : null;
+    // cash is money put in too: it counts in "invested" and its result is simply 0
+    r.pl = r.costFull ? r.value - r.cost - r.fees : null;
     r.plPct = r.pl != null && r.cost ? r.pl / (r.cost + r.fees) : null;
   }
   const value = rows.reduce((s, r) => s + r.value, 0);
   for (const r of rows) r.w = value ? r.value / value : 0;
+  // Invested = all money that came in (purchases with their fees + cash). Buying with cash already in the
+  // portfolio moves money from CASH into an asset, so invested, value and return do not change.
   const costed = rows.filter(r => r.pl != null);
   return {
     rows: rows.sort((a, b) => b.value - a.value), value,
@@ -408,8 +412,43 @@ export function advice(pos, target, a, st) {
   if (cash > 0.2 && horizonYears(a) >= 5) out.push({ k: "a_cash", v: { p: Math.round(cash * 100) } });
   const fees = pos.invested ? pos.fees / pos.invested : 0;
   if (fees > 0.01) out.push({ k: "a_fees", v: { p: (fees * 100).toFixed(1) } });
-  if (pos.rows.some(r => !r.costFull && r.t !== "CASH")) out.push({ k: "a_nocost", v: {} });
+  if (pos.rows.some(r => !r.costFull)) out.push({ k: "a_nocost", v: {} });
   if (pos.rows.some(r => r.priceSource === "cost" || r.priceSource === null)) out.push({ k: "a_noprice", v: {} });
   const drift = diffs.reduce((s, d) => s + Math.abs(d.gap), 0) / 2;
   return { items: out, diffs, drift, st };
+}
+
+// Time-weighted return: growth of the portfolio with the effect of new money removed.
+// Between two cash flows the return is value_end / value_start; the pieces are multiplied together.
+// Buying with cash already in the portfolio is not a cash flow, so it changes nothing.
+export function twr(lots, hist, pricesNow, manual = {}) {
+  const usable = (lots || []).filter(l => l.t === "CASH" || (l.px != null && l.px !== ""));
+  if (!usable.length) return null;
+  const first = usable.reduce((m, l) => (l.date && (!m || l.date < m) ? l.date : m), null) || "0000-00-00";
+  const ev = usable.map(l => ({ ...l, d: l.date || first })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  const pxAt = (tk, d, held) => {
+    if (tk === "CASH") return 1;
+    const h = hist?.[tk];
+    if (h?.length && h[0][0] <= d) { let p = h[0][1]; for (const [hd, hp] of h) { if (hd > d) break; p = hp; } return p; }
+    const own = held.filter(l => l.t === tk && l.px != null);      // no history: assume the purchase price
+    return own.length ? own.reduce((s, l) => s + l.qty * l.px, 0) / own.reduce((s, l) => s + l.qty, 0) : 0;
+  };
+  const valueAt = (held, d, now) => {
+    const q = {};
+    for (const l of held) q[l.t] = (q[l.t] || 0) + (+l.qty || 0);
+    return Object.entries(q).reduce((s, [tk, n]) => s + n * (now ? (tk === "CASH" ? 1 : pricesNow[tk] ?? manual[tk] ?? pxAt(tk, "9999", held)) : pxAt(tk, d, held)), 0);
+  };
+  const held = []; let growth = 1, vAfter = 0;
+  for (let i = 0; i < ev.length;) {
+    const d = ev[i].d, today = [];
+    while (i < ev.length && ev[i].d === d) today.push(ev[i++]);
+    if (held.length && vAfter > 0) growth *= valueAt(held, d, false) / vAfter;
+    const vBefore = held.length ? valueAt(held, d, false) : 0;
+    const flow = today.reduce((s, l) => s + (+l.qty || 0) * (l.t === "CASH" ? 1 : +l.px) + (+l.fee || 0), 0);
+    held.push(...today);
+    vAfter = vBefore + flow;
+  }
+  const vNow = valueAt(held, null, true);
+  if (vAfter > 0) growth *= vNow / vAfter;
+  return growth - 1;
 }

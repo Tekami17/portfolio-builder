@@ -87,6 +87,7 @@ def main():
         usd_per[cur] = 1 / per_usd
     usd_per["GBp"] = usd_per.get("GBP", 1.27) / 100
 
+    hist = dict(old.get("hist", {}))
     for t, sym in fund_symbols().items():
         try:
             meta, rows = chart(sym, "1y")
@@ -96,6 +97,9 @@ def main():
             y1 = rows[0][2] and rows[-1][2] / rows[0][2] - 1 if rows else None
             out["prices"][t] = {"px": round(px, 4), "cur": cur, "usd": round(usd, 4),
                                 "ret1y": round(y1, 4) if y1 is not None else None, "date": rows[-1][0] if rows else None}
+            # weekly closes (in USD) for 3 years: lets the site value holdings on past purchase dates
+            _, wk = chart(sym, "3y", "1wk")
+            hist[t] = [[d, round(c * usd_per.get(cur, 1.0), 4)] for d, c, _a in wk]
             print("ok", t, cur, px, file=sys.stderr)
         except Exception as e:  # noqa: BLE001
             print("price fail", t, e, file=sys.stderr)
@@ -142,8 +146,9 @@ def main():
                         corr[f"{a}|{b}"] = round(cov / (sd[a] * sd[b]), 3)
             out["stats"] = {"vol": vol, "corr": corr, "weeks": n}
 
+    out["hist"] = hist
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print("wrote", OUT, len(out["prices"]), "prices", file=sys.stderr)
 
 

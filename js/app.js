@@ -265,6 +265,12 @@ const P = () => st.profile.portfolio;
 const stats = (p = P()) => E.stats(p, A().shareClass, st.market);
 const pos = () => E.positions(st.profile.lots, prices(), st.profile.manualPx);
 const hasActual = () => pos().value > 0;
+const twrNow = () => E.twr(st.profile.lots, st.market?.hist, prices(), st.profile.manualPx);
+function returnKpis(ps) {
+  const r = twrNow();
+  return `${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? t("hd_on_invested", { p: pc(ps.pl / ps.invested, 1) }) : "", ps.pl < 0 ? "dn" : "up")}
+    ${r != null ? kv(t("hd_twr"), (r > 0 ? "+" : "") + pc(r, 1), t("hd_twr_p"), r < 0 ? "dn" : "up") : ""}`;
+}
 const useActual = () => st.basis !== "model" && hasActual();
 const BP = () => useActual() ? E.actualPortfolio(pos()) : P();      // portfolio the analysis tabs look at
 function basisSwitch() {
@@ -337,15 +343,16 @@ function plRows(ps) {
   return ps.rows.map(r => `<div class="pos">
       <div class="pos-h"><div><i class="dot" style="background:${SLEEVE[r.cls]?.color || "#4b5563"}"></i><b>${esc(r.t)}</b> <span class="muted small">${sleeveName(r.cls)}</span>
           <div class="muted small fname">${esc(r.name || "")}</div></div>
-        <div class="r"><b>${usd(r.value, 0)}</b><div class="small">${plc(r.pl)}${r.plPct != null ? ` <span class="muted">(${pc(r.plPct, 1)})</span>` : ""}</div></div></div>
+        <div class="r"><b>${usd(r.value, 0)}</b>${r.t === "CASH" ? "" : `<div class="small">${plc(r.pl)}${r.plPct != null ? ` <span class="muted">(${pc(r.plPct, 1)})</span>` : ""}</div>`}</div></div>
       <details><summary>${t("details")}</summary>
         <div class="facts"><span>${t("buy_shares")}: ${num(r.qty, 4)}</span>${r.avg != null ? `<span>${t("hd_avg")}: ${usd(r.avg)}</span>` : ""}
           <span>${t("price")}: ${r.price != null ? usd(r.price) : "—"}${r.priceSource === "manual" ? " ✎" : r.priceSource === "cost" ? " *" : ""}</span>
           ${r.fees ? `<span>${t("buy_fee")}: ${usd(r.fees)}</span>` : ""}<span>${t("hd_share")}: ${pc(r.w, 1)}</span></div>
         ${!E.tickerInfo(r.t).known && r.t !== "CASH" ? `<label class="inline small">${t("hd_manual")} $<input type="number" step="0.01" min="0" class="sm" data-mpx="${esc(r.t)}" value="${st.profile.manualPx[r.t] ?? ""}"></label>` : ""}
-        ${r.lots.map(l => `<div class="lot"><span>${l.date || "—"}</span><span>${num(l.qty, 4)} × ${l.px != null && l.px !== "" ? usd(+l.px) : "?"}</span><span>${l.fee ? t("buy_fee").toLowerCase() + " " + usd(+l.fee) : ""}</span><button class="link dn" data-act="dellot" data-v="${l.id}">${t("delete")}</button></div>`).join("")}
+        ${r.lots.map(l => `<div class="lot"><span>${l.date || "—"}</span><span>${r.t === "CASH" ? (l.qty < 0 ? t("hd_cash_out", { m: usd(-l.qty), t: esc(l.note || "") }) : t("hd_cash_in", { m: usd(+l.qty) })) : `${num(l.qty, 4)} × ${l.px != null && l.px !== "" ? usd(+l.px) : "?"}`}</span><span>${l.fee ? t("buy_fee").toLowerCase() + " " + usd(+l.fee) : ""}</span><button class="link dn" data-act="dellot" data-v="${l.id}">${t("delete")}</button></div>`).join("")}
       </details></div>`).join("");
 }
+const cashUSD = () => (st.profile.lots || []).filter(l => l.t === "CASH").reduce((s, l) => s + (+l.qty || 0), 0);
 function addLotForm() {
   const clsOpts = SLEEVES.map(x => `<option value="${x.key}">${sleeveName(x.key)}</option>`).join("");
   return `<form data-form="addlot" class="addlot">
@@ -356,7 +363,8 @@ function addLotForm() {
       <label>${t("hd_date")}<input name="date" type="date"></label>
       <label id="clsbox">${t("hd_class")}<select name="cls">${clsOpts}</select></label>
       <button class="btn primary">${t("add")}</button>
-    </form><p class="hint">${t("hd_form_p")}</p>`;
+      <label class="check fromcash"><input type="checkbox" name="fromcash" ${cashUSD() > 0 ? "checked" : ""}> ${t("hd_fromcash", { c: usd(cashUSD(), 2) })}</label>
+    </form><p class="hint">${t("hd_form_p")}</p><p class="hint">${t("hd_fromcash_p")}</p>`;
 }
 function nextSteps() {
   const a = A(), plan = E.buyPlan(P(), a, toUSD(a.monthly), pos().byClass, prices());
@@ -379,8 +387,7 @@ const PAGES = {
       intro: t("pi_overview"),
       sections: [
         { id: "mine", title: t("t_holdings"), span: "full", html: ps.value
-          ? hero(myDonut(ps), `<div class="kpis two">${kv(t("hd_value"), money(ps.value))}${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}</div>
-             <div class="kpis two">${kv(t("hd_drift"), pc(adv.drift, 0), t("hd_drift_p"))}</div>
+          ? hero(myDonut(ps), `<div class="kpis two">${kv(t("hd_value"), money(ps.value))}${returnKpis(ps)}${kv(t("hd_drift"), pc(adv.drift, 0), t("hd_drift_p"))}</div>
              ${adv.items.slice(0, 2).map(i => `<p class="small warn">⚠ ${t(i.k, i.v)}</p>`).join("")}<a class="btn small ghost" href="#/holdings">${t("ov_open")}</a>`)
           : hero(donut(slices(), { small: true }), `<p class="muted small">${t("ov_add_p")}</p><a class="btn small primary" href="#/holdings">${t("ov_add")}</a>`) },
         { id: "next", title: t("ov_next"), html: nextSteps() },
@@ -405,7 +412,7 @@ const PAGES = {
       sections: [
         has && { id: "summary", title: t("hd_summary"), span: "full", html: hero(myDonut(ps), `<div class="kpis two">
           ${kv(t("hd_value"), money(ps.value), a.currency !== "USD" ? usd(ps.value, 0) : "")}${kv(t("hd_invested"), usd(ps.invested, 0))}
-          ${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}${kv(t("hd_fees"), usd(ps.fees, 2))}</div>`) },
+          ${returnKpis(ps)}${kv(t("hd_fees"), usd(ps.fees, 2))}</div>`) },
         { id: "add", title: t("hd_add_t"), span: "full", html: has ? `<details ${has ? "" : "open"}><summary>${t("hd_add_open")}</summary>${addLotForm()}</details>` : addLotForm() },
         has && { id: "positions", title: t("hd_positions"), html: plRows(ps) + (ps.rows.some(r => r.priceSource === "cost") ? `<p class="hint">* ${t("hd_costprice")}</p>` : "") },
         has && { id: "vs", title: t("hd_vs"), html: `<p class="muted small">${t("hd_vs_p", { d: pc(adv.drift, 0) })}</p>
@@ -754,8 +761,15 @@ app.addEventListener("submit", async e => {
       const qty = +d.qty;
       if (!tk || !(qty > 0)) return;
       const info = E.tickerInfo(tk);
-      st.profile.lots.push({ id: lotId(), t: tk, qty, px: d.px === "" ? null : +d.px, fee: d.fee === "" ? null : +d.fee, date: d.date || null, cls: info.cls ? undefined : d.cls });
-      st.msg = t("hd_added", { t: tk }); changed(); return;
+      const lot = { id: lotId(), t: tk, qty, px: d.px === "" ? null : +d.px, fee: d.fee === "" ? null : +d.fee, date: d.date || null, cls: info.cls ? undefined : d.cls };
+      st.profile.lots.push(lot);
+      // paid with cash already in the portfolio: take the cost (with fee) out of CASH, so "invested" stays the same
+      if (d.fromcash && tk !== "CASH" && lot.px != null) {
+        const spent = +(qty * lot.px + (lot.fee || 0)).toFixed(2);
+        st.profile.lots.push({ id: lotId(), t: "CASH", qty: -spent, px: 1, fee: null, date: lot.date, note: tk });
+        if (cashUSD() < -0.005) st.msg = t("hd_cash_neg"); else st.msg = t("hd_added_cash", { t: tk, m: usd(spent) });
+      } else st.msg = t("hd_added", { t: tk });
+      changed(); return;
     }
   } catch (err) {
     st.err = err.message || String(err);
@@ -799,7 +813,7 @@ async function importFile(file) {
       id: lotId(), t: String(l.t || "").toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 20), qty: +l.qty,
       px: l.px == null || l.px === "" ? null : +l.px, fee: l.fee == null || l.fee === "" ? null : +l.fee,
       date: typeof l.date === "string" ? l.date.slice(0, 10) : null, cls: SLEEVE[l.cls] ? l.cls : undefined,
-    })).filter(l => l.t && l.qty > 0 && Number.isFinite(l.qty));
+    })).filter(l => l.t && Number.isFinite(l.qty) && (l.qty > 0 || (l.t === "CASH" && l.qty < 0)));
     if (!clean.length) throw new Error(t("imp_empty"));
     const replace = st.profile.lots.length ? confirm(t("imp_replace_q", { n: st.profile.lots.length })) : true;
     st.profile.lots = replace ? clean : [...st.profile.lots, ...clean];
