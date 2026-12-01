@@ -1,5 +1,5 @@
 // Portfolio maths: risk profile, model portfolio, statistics, Monte Carlo, stress test, buy plan.
-import { SLEEVES, SLEEVE, FUNDS, MODELS, CRYPTO_BY_LEVEL, CRYPTO_CAP, ASSUME, defaultCorr, BROKERS, HYPO, HIST_FALLBACK } from "./data.js";
+import { SLEEVES, SLEEVE, FUNDS, EXTRA, MODELS, CRYPTO_BY_LEVEL, CRYPTO_CAP, ASSUME, defaultCorr, BROKERS, HYPO, HIST_FALLBACK } from "./data.js";
 
 export const THIS_YEAR = new Date().getFullYear();
 export const INFLATION = 0.025;
@@ -69,6 +69,7 @@ export function buildPortfolio(a, level) {
 
 export function fundOf(sleeveKey, st, shareClass) {
   const opt = SLEEVE[sleeveKey].options[st.opt || 0] || SLEEVE[sleeveKey].options[0];
+  if (!opt) return null;
   if (shareClass === "acc") return opt.acc || opt.dist;
   return opt.dist || opt.acc;
 }
@@ -85,6 +86,8 @@ export function rawTotal(p) {
 
 // ---------- statistics ----------
 function proxyVol(px, market) { return market?.stats?.vol?.[px] ?? ASSUME[px].vol; }
+const sleeveRet = s => s.ret ?? ASSUME[s.proxy].ret;
+const sleeveVol = (s, market) => s.vol ?? proxyVol(s.proxy, market) * (s.beta || 1);
 function proxyCorr(a, b, market) {
   if (a === b) return 1;
   const c = market?.stats?.corr;
@@ -97,12 +100,13 @@ export function stats(p, shareClass, market) {
   for (const x of ws) {
     const px = x.sleeve.proxy;
     const f = FUNDS[fundOf(x.key, p.sleeves[x.key], shareClass)];
-    ret += x.w * ASSUME[px].ret;
-    ter += x.w * (f?.ter || 0) / 100;
-    wVolSum += x.w * proxyVol(px, market);
+    ret += x.w * sleeveRet(x.sleeve);
+    ter += x.w * (f?.ter ?? (x.sleeve.holdingOnly ? 0.1 : 0)) / 100;
+    wVolSum += x.w * sleeveVol(x.sleeve, market);
   }
   for (const a of ws) for (const b of ws) {
-    varr += a.w * b.w * proxyVol(a.sleeve.proxy, market) * proxyVol(b.sleeve.proxy, market) * proxyCorr(a.sleeve.proxy, b.sleeve.proxy, market);
+    const c = a.key === b.key ? 1 : proxyCorr(a.sleeve.proxy, b.sleeve.proxy, market) * (a.sleeve.proxy === b.sleeve.proxy ? 0.9 : 1);
+    varr += a.w * b.w * sleeveVol(a.sleeve, market) * sleeveVol(b.sleeve, market) * c;
   }
   const vol = Math.sqrt(Math.max(varr, 0));
   const hhi = ws.reduce((s, x) => s + x.w * x.w, 0);
@@ -259,6 +263,7 @@ export function stressResult(p, sc) {
   let total = 0; const parts = []; const assumed = [];
   for (const x of ws) {
     let sh = sc.shocks[x.sleeve.proxy];
+    if (x.sleeve.blend && Object.keys(x.sleeve.blend).every(k => sc.shocks[k] != null)) sh = Object.entries(x.sleeve.blend).reduce((t, [k, v]) => t + v * sc.shocks[k], 0);
     if (sh == null) {
       if (sc.kind === "hypo") sh = 0;
       else if (x.key === "crypto") { sh = Math.max(-0.9, 2 * (sc.shocks.SPY ?? -0.3)); assumed.push(x.key); }
@@ -278,16 +283,15 @@ export function orderFee(value, shares, fees) {
   return Math.max(f, fees.min || 0);
 }
 
-// holdings: {TICKER: shares}; prices: {TICKER: usdPrice}. Amount in USD.
-export function buyPlan(p, a, amount, holdings, prices) {
+// held: {sleeveKey: usdValue} from the person's real holdings; prices: {TICKER: usdPrice}. Amount in USD.
+export function buyPlan(p, a, amount, held, prices) {
   const ws = weights(p);
   const rows = ws.map(x => {
     const t = fundOf(x.key, p.sleeves[x.key], a.shareClass);
-    const price = prices[t];
-    const sh = holdings?.[t] || 0;
-    return { key: x.key, t, w: x.w, price, held: sh, value: price ? sh * price : 0 };
+    return { key: x.key, t, w: x.w, price: prices[t], value: held?.[x.key] || 0 };
   });
-  const have = rows.reduce((s, r) => s + r.value, 0);
+  const outside = Object.entries(held || {}).filter(([k]) => !rows.some(r => r.key === k)).reduce((s, [, v]) => s + v, 0);
+  const have = rows.reduce((s, r) => s + r.value, 0) + outside;
   const after = have + amount;
   for (const r of rows) r.gap = Math.max(0, r.w * after - r.value);
   const fees = a.fees || {};
@@ -336,4 +340,76 @@ export function buyPlan(p, a, amount, holdings, prices) {
   const cost = rows.reduce((s, r) => s + r.cost, 0), fee = rows.reduce((s, r) => s + r.fee, 0);
   const tooExpensive = cand.filter(r => r.price > amount).map(r => r.t);
   return { rows, have, cost, fee, left: amount - cost - fee, feePct: cost ? fee / cost : 0, tooExpensive, skipped: cand.filter(r => !r.shares && !tooExpensive.includes(r.t)).map(r => r.t) };
+}
+
+// ---------- the person's real holdings ----------
+// lots: [{id, t, qty, px (USD per share, optional), fee (USD, optional), date, cls (optional)}]
+const FUND_CLS = {};
+for (const s of SLEEVES) for (const o of s.options) for (const t of [o.acc, o.dist]) if (t) FUND_CLS[t] = s.key;
+export function tickerInfo(t) {
+  if (t === "CASH") return { cls: "cash", name: "Cash (USD)", known: true };
+  if (FUNDS[t]) return { cls: FUND_CLS[t], name: FUNDS[t].name, known: true };
+  if (EXTRA[t]) return { cls: EXTRA[t].cls, name: EXTRA[t].name, known: true };
+  return { cls: null, name: "", known: false };
+}
+export function knownTickers() { return [...Object.keys(FUNDS), ...Object.keys(EXTRA), "CASH"].sort(); }
+
+export function positions(lots, prices, manual = {}) {
+  const by = {};
+  for (const l of lots || []) {
+    const t = l.t, info = tickerInfo(t);
+    const r = by[t] ||= { t, cls: info.cls || l.cls || "other", name: info.name, qty: 0, cost: 0, qtyCosted: 0, fees: 0, lots: [] };
+    if (!info.cls && l.cls) r.cls = l.cls;
+    r.qty += +l.qty || 0; r.fees += +l.fee || 0; r.lots.push(l);
+    if (l.px != null && l.px !== "") { r.cost += (+l.qty || 0) * (+l.px); r.qtyCosted += +l.qty || 0; }
+  }
+  const rows = Object.values(by).filter(r => r.qty > 0);
+  for (const r of rows) {
+    r.avg = r.qtyCosted ? r.cost / r.qtyCosted : null;
+    r.price = r.t === "CASH" ? 1 : prices[r.t] ?? manual[r.t] ?? r.avg;
+    r.priceSource = r.t === "CASH" || prices[r.t] != null ? "market" : manual[r.t] != null ? "manual" : r.avg != null ? "cost" : null;
+    r.value = r.price ? r.qty * r.price : 0;
+    r.costFull = r.qtyCosted === r.qty;
+    r.pl = r.costFull && r.t !== "CASH" ? r.value - r.cost - r.fees : null;
+    r.plPct = r.pl != null && r.cost ? r.pl / (r.cost + r.fees) : null;
+  }
+  const value = rows.reduce((s, r) => s + r.value, 0);
+  for (const r of rows) r.w = value ? r.value / value : 0;
+  const costed = rows.filter(r => r.pl != null);
+  return {
+    rows: rows.sort((a, b) => b.value - a.value), value,
+    invested: costed.reduce((s, r) => s + r.cost + r.fees, 0), pl: costed.reduce((s, r) => s + r.pl, 0),
+    plBase: costed.reduce((s, r) => s + r.value, 0), fees: rows.reduce((s, r) => s + r.fees, 0),
+    byClass: rows.reduce((o, r) => (o[r.cls] = (o[r.cls] || 0) + r.value, o), {}),
+  };
+}
+// The real holdings in the same shape as a model portfolio, so every analysis can run on it.
+export function actualPortfolio(pos) {
+  const sleeves = {};
+  for (const s of SLEEVES) sleeves[s.key] = { on: false, w: 0, opt: 0 };
+  for (const [k, v] of Object.entries(pos.byClass)) if (v > 0) sleeves[k] = { on: true, w: v / pos.value * 100, opt: 0 };
+  return { level: 0, sleeves, actual: true };
+}
+// Plain-language advice comparing real holdings with the target model.
+export function advice(pos, target, a, st) {
+  const out = [];
+  if (!pos.value) return { items: out, diffs: [], drift: 0, st };
+  const tw = Object.fromEntries(weights(target).map(x => [x.key, x.w]));
+  const keys = new Set([...Object.keys(tw), ...Object.keys(pos.byClass)]);
+  const diffs = [...keys].map(k => ({ key: k, now: (pos.byClass[k] || 0) / pos.value, target: tw[k] || 0 }))
+    .map(d => ({ ...d, gap: d.target - d.now, usd: (d.target - d.now) * pos.value })).sort((x, y) => y.gap - x.gap);
+  for (const r of pos.rows) {
+    if ((r.cls === "stock_us" || r.cls === "other") && r.w > 0.10) out.push({ k: "a_stock", v: { t: r.t, p: Math.round(r.w * 100) } });
+    else if (r.w > 0.6 && r.cls !== "world") out.push({ k: "a_single", v: { t: r.t, p: Math.round(r.w * 100) } });
+  }
+  const crypto = (pos.byClass.crypto || 0) / pos.value;
+  if (crypto > 0.10) out.push({ k: "a_crypto", v: { p: Math.round(crypto * 100) } });
+  const cash = (pos.byClass.cash || 0) / pos.value;
+  if (cash > 0.2 && horizonYears(a) >= 5) out.push({ k: "a_cash", v: { p: Math.round(cash * 100) } });
+  const fees = pos.invested ? pos.fees / pos.invested : 0;
+  if (fees > 0.01) out.push({ k: "a_fees", v: { p: (fees * 100).toFixed(1) } });
+  if (pos.rows.some(r => !r.costFull && r.t !== "CASH")) out.push({ k: "a_nocost", v: {} });
+  if (pos.rows.some(r => r.priceSource === "cost" || r.priceSource === null)) out.push({ k: "a_noprice", v: {} });
+  const drift = diffs.reduce((s, d) => s + Math.abs(d.gap), 0) / 2;
+  return { items: out, diffs, drift, st };
 }

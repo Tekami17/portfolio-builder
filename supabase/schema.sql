@@ -20,16 +20,19 @@ create policy "own row: update" on public.profiles for update to authenticated u
 create policy "own row: delete" on public.profiles for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- If a person has turned on 2FA, their data is reachable only after the 2FA code was entered (aal2).
+-- The check runs in a SECURITY DEFINER function because signed-in users cannot read auth.mfa_factors directly.
+create or replace function public.aal_ok() returns boolean
+  language sql stable security definer set search_path = ''
+as $$
+  select coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified');
+$$;
+revoke all on function public.aal_ok() from public, anon;
+grant execute on function public.aal_ok() to authenticated;
+
 drop policy if exists "2fa required when enrolled" on public.profiles;
 create policy "2fa required when enrolled" on public.profiles as restrictive for all to authenticated
-  using (
-    array[(select auth.jwt() ->> 'aal')] <@ (
-      select case when count(id) > 0 then array['aal2'] else array['aal1', 'aal2'] end
-      from auth.mfa_factors where (select auth.uid()) = user_id and status = 'verified'))
-  with check (
-    array[(select auth.jwt() ->> 'aal')] <@ (
-      select case when count(id) > 0 then array['aal2'] else array['aal1', 'aal2'] end
-      from auth.mfa_factors where (select auth.uid()) = user_id and status = 'verified'));
+  using (public.aal_ok()) with check (public.aal_ok());
 
 -- Nobody who is not signed in can touch the table.
 revoke all on public.profiles from anon;

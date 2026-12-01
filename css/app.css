@@ -110,10 +110,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 18px; }
 .dl dt { color: var(--muted); } .dl dd { margin: 0; text-align: right; font-weight: 550; }
 
 /* charts */
-.donut svg { width: 100%; height: auto; display: block; }
+.donut { display: grid; gap: 14px; align-items: center; }
+.donut svg { width: 100%; max-width: 340px; height: auto; display: block; margin: 0 auto; }
+@media (min-width: 900px) { .cols .donut, .donut { grid-template-columns: minmax(240px, 340px) 1fr; } .cols .donut { grid-template-columns: 1fr; } }
 .donut .dl1 { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
 .donut .dl2 { fill: var(--muted); font-size: 11.5px; }
-.legend { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.legend { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .legend li { display: grid; grid-template-columns: 12px 56px 1fr auto; gap: 8px; align-items: center; font-size: 13.5px; }
 .legend li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend em { font-style: normal; font-variant-numeric: tabular-nums; }
@@ -186,3 +188,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; margi
   .legend li { grid-template-columns: 12px 50px 1fr auto; }
   .fname { display: none; } input.sm { width: 76px; }
 }
+
+.seg.basis { max-width: 360px; margin-bottom: 14px; }
+.kpis.tight { grid-template-columns: repeat(3, 1fr); margin: 8px 0; } .kpis.tight .kpi { padding: 8px 10px; } .kpis.tight .kpi b { font-size: 17px; }
+.addlot { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 10px; align-items: end; margin-top: 8px; }
+.addlot .btn { margin-bottom: 12px; }
+.pos { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pos-h { display: flex; justify-content: space-between; gap: 10px; } .pos-h .r { text-align: right; font-variant-numeric: tabular-nums; } .pos-h .dot { margin-right: 6px; }
+.pos .inline { margin: 8px 0 0; } .pos details { margin-top: 6px; }
+.lot { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 10px; font-size: 13px; padding: 4px 0; color: var(--muted); align-items: center; }

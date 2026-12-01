@@ -112,7 +112,27 @@ export const SLEEVES = [
     options: [{ acc: null, dist: "IBIT", noPayout: true }, { acc: null, dist: "FBTC", noPayout: true }],
   },
 ];
+// Classes used only for a person's real holdings (not part of the model portfolios).
+SLEEVES.push(
+  {
+    key: "world", proxy: "SPY", blend: { "SPY": .63, "EFA": .27, "EEM": .10 }, ret: 0.07, vol: 0.15, kind: "equity", color: "#3a6ea5", holdingOnly: true,
+    sectors: { tech: .25, fin: .16, health: .10, disc: .10, ind: .10, comm: .08, staples: .06, energy: .04, mat: .04, util: .03, re: .02 },
+    regions: { us: .63, europe: .15, japan: .05, pacific: .03, canada: .03, em: .11 },
+    currencies: { USD: .63, EUR: .10, JPY: .05, GBP: .04, Other: .07, EMFX: .11 },
+    options: [{ acc: "VWCE", dist: "VT" }],
+  },
+  {
+    key: "stock_us", proxy: "SPY", beta: 1.2, ret: 0.07, vol: 0.30, kind: "equity", color: "#7a4fd0", holdingOnly: true,
+    sectors: { tech: .5, disc: .2, comm: .15, fin: .15 }, regions: R_US, currencies: CUR_USD, options: [],
+  },
+  { key: "cash", proxy: "BIL", ret: 0.0, vol: 0.0, kind: "cash", color: "#6b7280", holdingOnly: true, regions: { us: 1 }, currencies: CUR_USD, options: [] },
+  {
+    key: "other", proxy: "SPY", ret: 0.06, vol: 0.25, kind: "equity", color: "#8b6f5c", holdingOnly: true,
+    sectors: SP500_SECTORS, regions: { global: 1 }, currencies: { Other: 1 }, options: [],
+  },
+);
 export const SLEEVE = Object.fromEntries(SLEEVES.map(s => [s.key, s]));
+export const MODEL_SLEEVES = SLEEVES.filter(s => !s.holdingOnly);
 
 // Fund facts. y = Yahoo symbol, ter = yearly fee %, ex = where it trades.
 export const FUNDS = {
@@ -142,6 +162,46 @@ export const FUNDS = {
   GLDM: { y: "GLDM", ter: 0.10, ex: "NYSE", type: "none", dom: "US", name: "SPDR Gold MiniShares" },
   IBIT: { y: "IBIT", ter: 0.25, ex: "NASDAQ", type: "none", dom: "US", name: "iShares Bitcoin Trust ETF" },
   FBTC: { y: "FBTC", ter: 0.25, ex: "NYSE", type: "none", dom: "US", name: "Fidelity Wise Origin Bitcoin Fund" },
+};
+
+// Other common tickers a person may already own: price is fetched daily, cls = asset class.
+export const EXTRA = {
+  SPY:   { y: "SPY", cls: "us", name: "SPDR S&P 500 ETF" },
+  VTI:   { y: "VTI", cls: "us", name: "Vanguard Total Stock Market ETF" },
+  QQQ:   { y: "QQQ", cls: "us", name: "Invesco QQQ (Nasdaq-100)" },
+  SCHD:  { y: "SCHD", cls: "us", name: "Schwab US Dividend Equity ETF" },
+  VUSA:  { y: "VUSD.L", cls: "us", name: "Vanguard S&P 500 UCITS ETF (Dist)" },
+  SXR8:  { y: "SXR8.DE", cls: "us", name: "iShares Core S&P 500 UCITS ETF (Acc, EUR)" },
+  VT:    { y: "VT", cls: "world", name: "Vanguard Total World Stock ETF" },
+  VWCE:  { y: "VWCE.DE", cls: "world", name: "Vanguard FTSE All-World UCITS ETF (Acc)" },
+  IWDA:  { y: "IWDA.L", cls: "world", name: "iShares Core MSCI World UCITS ETF (Acc)" },
+  ACWI:  { y: "ACWI", cls: "world", name: "iShares MSCI ACWI ETF" },
+  IEFA:  { y: "IEFA", cls: "exus", name: "iShares Core MSCI EAFE ETF" },
+  EFA:   { y: "EFA", cls: "exus", name: "iShares MSCI EAFE ETF" },
+  IEMG:  { y: "IEMG", cls: "em", name: "iShares Core MSCI Emerging Markets ETF" },
+  BND:   { y: "BND", cls: "bonds", name: "Vanguard Total Bond Market ETF" },
+  TLT:   { y: "TLT", cls: "bonds", name: "iShares 20+ Year Treasury Bond ETF" },
+  IEF:   { y: "IEF", cls: "bonds", name: "iShares 7-10 Year Treasury Bond ETF" },
+  SHY:   { y: "SHY", cls: "tbills", name: "iShares 1-3 Year Treasury Bond ETF" },
+  BIL:   { y: "BIL", cls: "tbills", name: "SPDR Bloomberg 1-3 Month T-Bill ETF" },
+  GLD:   { y: "GLD", cls: "gold", name: "SPDR Gold Shares" },
+  IAU:   { y: "IAU", cls: "gold", name: "iShares Gold Trust" },
+  SLV:   { y: "SLV", cls: "commod", name: "iShares Silver Trust" },
+  DBC:   { y: "DBC", cls: "commod", name: "Invesco DB Commodity Index Fund" },
+  BTC:   { y: "BTC-USD", cls: "crypto", name: "Bitcoin" },
+  ETH:   { y: "ETH-USD", cls: "crypto", name: "Ethereum" },
+  ETHA:  { y: "ETHA", cls: "crypto", name: "iShares Ethereum Trust ETF" },
+  AAPL:  { y: "AAPL", cls: "stock_us", name: "Apple" },
+  MSFT:  { y: "MSFT", cls: "stock_us", name: "Microsoft" },
+  NVDA:  { y: "NVDA", cls: "stock_us", name: "NVIDIA" },
+  AMZN:  { y: "AMZN", cls: "stock_us", name: "Amazon" },
+  GOOGL: { y: "GOOGL", cls: "stock_us", name: "Alphabet (Google)" },
+  META:  { y: "META", cls: "stock_us", name: "Meta Platforms" },
+  TSLA:  { y: "TSLA", cls: "stock_us", name: "Tesla" },
+  JPM:   { y: "JPM", cls: "stock_us", name: "JPMorgan Chase" },
+  V:     { y: "V", cls: "stock_us", name: "Visa" },
+  KO:    { y: "KO", cls: "stock_us", name: "Coca-Cola" },
+  JNJ:   { y: "JNJ", cls: "stock_us", name: "Johnson & Johnson" },
 };
 
 // Base models by risk level 1..5 (percent). Crypto is added separately if the person wants it.
