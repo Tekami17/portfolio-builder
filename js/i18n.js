@@ -1,5 +1,20 @@
 // Interface texts: Ukrainian (default) and English.
 const uk = {
+  gs_home: "Головна", gs_mine: "Портфель", gs_plan: "План", gs_analysis: "Аналіз", gs_more: "Ще",
+  g_home: "Головна", g_mine: "Мій портфель", g_plan: "План", g_analysis: "Аналіз", g_more: "Ще",
+  view: "Вигляд", view_p: "Що показувати на цій сторінці:", view_all: "Показати все", view_empty: "Усі блоки приховано.",
+  details: "Детальніше", hd_share: "Частка", hd_summary: "Підсумок", hd_add_t: "Додати покупку", hd_add_open: "Відкрити форму",
+  hd_alloc: "Розподіл", hd_drift_p: "наскільки склад відрізняється від цілі",
+  ov_next: "Що зробити цього місяця", ov_next_p: "План на {m}:", ov_next_open: "Відкрити план покупок", ov_goal: "Очікування",
+  pf_funds: "Фонди в портфелі", ed_weights: "Ваги", ed_result: "Результат", buy_plan_t: "План покупок", buy_settings: "Сума й комісії",
+  fc_chart: "Можливі траєкторії", fc_result: "Результат до {y} року", fc_risk: "Внески й ризик",
+  st_summary: "Підсумок", st_worst: "Найгірший сценарій — «{s}»: {p} ({m}).", dv_score: "Оцінка",
+  pr_answers: "Ваші відповіді", ac_user: "Профіль",
+  pi_overview: "Коротко: ваш портфель, ціль і що зробити цього місяця.",
+  pi_holdings: "Те, що у вас уже є: вартість, прибуток і порівняння з цільовим портфелем.",
+  pi_portfolio: "Модельний портфель під ваш рівень ризику: пари фондів ACC / DIST.",
+  pi_divers: "Як ваші гроші розподілені за типами активів, регіонами, валютами й секторами.",
+  pi_profile: "Відповіді з анкети й рівень ризику. Тут можна змінити все.",
   app: "Конструктор портфеля",
   tagline: "Зберіть власний диверсифікований портфель з ETF — простими словами.",
   disclaimer_short: "Навчальний інструмент, а не персональна інвестиційна порада.",
@@ -22,7 +37,7 @@ const uk = {
   offline: "Немає інтернету — показую останню збережену версію.",
 
   // tabs
-  t_overview: "Огляд", t_profile: "Профіль", t_portfolio: "Цільовий портфель", t_edit: "Налаштувати", t_forecast: "Прогноз",
+  t_overview: "Головна", t_profile: "Профіль", t_portfolio: "Цільовий портфель", t_edit: "Налаштувати", t_forecast: "Прогноз",
   t_stress: "Стрес-тест", t_divers: "Диверсифікація", t_buy: "Що купити", t_holdings: "Мій портфель", t_funds: "Фонди",
   t_learn: "Як це працює", t_account: "Акаунт",
 
@@ -235,6 +250,21 @@ const uk = {
 };
 
 const en = {
+  gs_home: "Home", gs_mine: "Portfolio", gs_plan: "Plan", gs_analysis: "Analysis", gs_more: "More",
+  g_home: "Home", g_mine: "My portfolio", g_plan: "Plan", g_analysis: "Analysis", g_more: "More",
+  view: "View", view_p: "What to show on this page:", view_all: "Show all", view_empty: "All blocks are hidden.",
+  details: "Details", hd_share: "Share", hd_summary: "Summary", hd_add_t: "Add a purchase", hd_add_open: "Open the form",
+  hd_alloc: "Allocation", hd_drift_p: "how far the mix is from the target",
+  ov_next: "What to do this month", ov_next_p: "Plan for {m}:", ov_next_open: "Open the buying plan", ov_goal: "Expectations",
+  pf_funds: "Funds in the portfolio", ed_weights: "Weights", ed_result: "Result", buy_plan_t: "Buying plan", buy_settings: "Amount and fees",
+  fc_chart: "Possible paths", fc_result: "Result by {y}", fc_risk: "Contributions and risk",
+  st_summary: "Summary", st_worst: "Worst scenario — “{s}”: {p} ({m}).", dv_score: "Score",
+  pr_answers: "Your answers", ac_user: "Profile",
+  pi_overview: "In short: your portfolio, your goal and what to do this month.",
+  pi_holdings: "What you already own: value, profit and comparison with the target portfolio.",
+  pi_portfolio: "The model portfolio for your risk level: ACC / DIST fund pairs.",
+  pi_divers: "How your money is spread across asset types, regions, currencies and sectors.",
+  pi_profile: "Your questionnaire answers and risk level. You can change everything here.",
   app: "Portfolio Builder",
   tagline: "Build your own diversified ETF portfolio — in plain language.",
   disclaimer_short: "An educational tool, not personal investment advice.",
@@ -255,7 +285,7 @@ const en = {
   loading: "Loading…", saving: "Saving…", saved: "Saved", save_failed: "Couldn't save",
   offline: "You're offline — showing the last saved version.",
 
-  t_overview: "Overview", t_profile: "Profile", t_portfolio: "Target portfolio", t_edit: "Adjust", t_forecast: "Forecast",
+  t_overview: "Home", t_profile: "Profile", t_portfolio: "Target portfolio", t_edit: "Adjust", t_forecast: "Forecast",
   t_stress: "Stress test", t_divers: "Diversification", t_buy: "What to buy", t_holdings: "My portfolio", t_funds: "Funds",
   t_learn: "How it works", t_account: "Account",
 

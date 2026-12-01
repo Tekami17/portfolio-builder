@@ -36,7 +36,8 @@ export function donut(items, opt = {}) {
 }
 
 export function fan(mc, { goal, fmt, years, startYear, labels }) {
-  const W = 720, H = 320, L = 74, Rr = 16, T = 16, B = 34;
+  const narrow = typeof window !== "undefined" && window.innerWidth < 600;
+  const W = narrow ? 400 : 720, H = narrow ? 280 : 320, L = narrow ? 64 : 74, Rr = 12, T = 16, B = 30;
   const b = mc.bands;
   const raw = Math.max(b[years].p90, goal || 0, mc.invested(years)) * 1.05;
   const mag = Math.pow(10, Math.floor(Math.log10(raw / 4 || 1)));
@@ -48,7 +49,7 @@ export function fan(mc, { goal, fmt, years, startYear, labels }) {
   const inv = b.map((p, i) => `${i ? "L" : "M"}${x(p.y)},${yv(mc.invested(p.y))}`).join(" ");
   let grid = "";
   for (let i = 0; i <= 4; i++) { const v = maxV * i / 4; grid += `<line x1="${L}" x2="${W - Rr}" y1="${yv(v)}" y2="${yv(v)}" class="grid"/><text x="${L - 8}" y="${yv(v) + 4}" text-anchor="end" class="ax">${fmt(v)}</text>`; }
-  const step = Math.max(1, Math.ceil(years / 8));
+  const step = Math.max(1, Math.ceil(years / (narrow ? 4 : 8)));
   for (let y = 0; y <= years; y += step) grid += `<text x="${x(y)}" y="${H - 12}" text-anchor="middle" class="ax">${startYear + y}</text>`;
   const goalLine = goal ? `<line x1="${L}" x2="${W - Rr}" y1="${yv(goal)}" y2="${yv(goal)}" stroke="#ef5350" stroke-dasharray="4 4" stroke-width="1.2"/><text x="${W - Rr}" y="${yv(goal) - 6}" text-anchor="end" class="ax goal">${labels.goal} ${fmt(goal)}</text>` : "";
   return `<svg class="fan" viewBox="0 0 ${W} ${H}" role="img">${grid}
