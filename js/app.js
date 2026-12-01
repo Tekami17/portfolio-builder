@@ -816,5 +816,10 @@ document.addEventListener("click", e => { for (const d of document.querySelector
 // fill the account tab's 2FA block whenever it is (re)drawn
 new MutationObserver(() => { const c = $("#mfa-card"); if (c && !c.dataset.busy && c.textContent === t("loading")) { c.dataset.busy = "1"; paintMfa(); } }).observe(app, { childList: true });
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  // when a new version of the site is installed, reload once so nobody keeps looking at the old one
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !window._reloaded) { window._reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+}
 boot();
