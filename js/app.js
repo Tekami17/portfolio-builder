@@ -1,0 +1,672 @@
+import { t, getLang, setLang } from "./i18n.js";
+import { SLEEVES, SLEEVE, FUNDS, BROKERS, CURRENCIES, CRYPTO_CAP } from "./data.js";
+import * as E from "./engine.js";
+import * as S from "./store.js";
+import { donut, fan, bars } from "./charts.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const app = $("#app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const TABS = ["overview", "profile", "portfolio", "edit", "forecast", "stress", "divers", "buy", "holdings", "funds", "learn", "account"];
+const TAB_ICONS = { overview: "◎", profile: "☺", portfolio: "◔", edit: "⇅", forecast: "↗", stress: "⚡", divers: "▦", buy: "＋", holdings: "▤", funds: "≡", learn: "?", account: "⚙" };
+
+const st = {
+  user: null, demo: false, profile: null, market: null, view: "loading", ob: 0, authMode: "signin",
+  msg: null, err: null, saveState: "", real: false, stressAmt: null, enroll: null, installEvt: null,
+};
+
+// ---------- formatting ----------
+const locale = () => getLang() === "uk" ? "uk-UA" : "en-US";
+const A = () => st.profile.answers;
+const fxRate = () => st.market?.fx?.[A().currency] ?? (A().currency === "USD" ? 1 : 1);
+const toUSD = x => (+x || 0) / fxRate();
+const fromUSD = x => (+x || 0) * fxRate();
+function money(usd, cur = A().currency, digits = 0) {
+  const v = cur === "USD" ? usd : fromUSD(usd);
+  try { return new Intl.NumberFormat(locale(), { style: "currency", currency: cur, maximumFractionDigits: digits, minimumFractionDigits: digits }).format(v); }
+  catch { return Math.round(v) + " " + cur; }
+}
+const usd = (v, d = 2) => (v < 0 ? "−" : "") + "$" + new Intl.NumberFormat(locale(), { maximumFractionDigits: d, minimumFractionDigits: d }).format(Math.abs(v));
+const pc = (x, d = 1) => (x * 100).toFixed(d).replace(".", getLang() === "uk" ? "," : ".") + "%";
+const num = (x, d = 0) => new Intl.NumberFormat(locale(), { maximumFractionDigits: d }).format(x);
+const sleeveName = k => t("sleeve_" + k);
+
+// ---------- persistence ----------
+let saveTimer = null;
+function changed(render = true) {
+  st.profile.updated = new Date().toISOString();
+  st.saveState = t("saving"); paintSave();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try { await S.saveProfile(st.user, st.profile); st.saveState = t("saved"); }
+    catch (e) { console.error(e); st.saveState = t("save_failed"); }
+    paintSave();
+  }, 700);
+  if (render) draw();
+}
+function paintSave() { const el = $("#savestate"); if (el) el.textContent = st.saveState; }
+
+function newProfile() {
+  return { v: 1, answers: E.defaultAnswers(), portfolio: null, holdings: {}, onboarded: false, accepted: false };
+}
+function rebuild() {
+  const rp = E.riskProfile(A());
+  st.profile.portfolio = E.buildPortfolio(A(), rp.level);
+}
+
+// ---------- boot ----------
+async function boot() {
+  fetch("data/market.json", { cache: "no-cache" }).then(r => r.json()).then(m => { st.market = m; if (st.view === "app") draw(); }).catch(() => {});
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); st.installEvt = e; });
+  window.addEventListener("hashchange", () => { if (st.view === "app") draw(); });
+  if (S.sb) {
+    S.sb.auth.onAuthStateChange((evt) => {
+      if (evt === "PASSWORD_RECOVERY") { st.view = "recover"; draw(); }
+      if (evt === "SIGNED_OUT") { st.user = null; st.profile = null; st.view = "auth"; draw(); }
+    });
+  }
+  try {
+    st.user = await S.currentUser();
+    if (st.user) await afterLogin();
+    else if (localStorage.getItem("pb_demo")) { st.demo = true; await openProfile(); }
+    else { st.view = location.hash.includes("type=recovery") ? "recover" : "auth"; draw(); }
+  } catch (e) { st.err = e.message; st.view = "auth"; draw(); }
+}
+
+async function afterLogin() {
+  const m = await S.mfaStatus();
+  if (m.need) { st.view = "mfa"; draw(); return; }
+  await openProfile();
+}
+async function openProfile() {
+  st.view = "loading"; draw();
+  try {
+    st.profile = (await S.loadProfile(st.user)) || newProfile();
+    st.profile.answers = { ...E.defaultAnswers(), ...st.profile.answers };
+    if (st.profile._offline) st.msg = t("offline");
+  } catch (e) { st.err = e.message; st.profile = newProfile(); }
+  st.view = st.profile.onboarded && st.profile.portfolio ? "app" : "onboard";
+  st.ob = 0;
+  draw();
+}
+
+// ---------- top-level draw ----------
+function draw() {
+  document.title = t("app");
+  const v = st.view;
+  if (v === "loading") app.innerHTML = `<div class="center"><div class="spinner"></div><p class="muted">${t("loading")}</p></div>`;
+  else if (v === "auth") app.innerHTML = authView();
+  else if (v === "recover") app.innerHTML = recoverView();
+  else if (v === "mfa") app.innerHTML = mfaView();
+  else if (v === "onboard") app.innerHTML = onboardView();
+  else app.innerHTML = shell();
+  if (v === "app") afterShell();
+  const first = $("[autofocus]"); if (first && v !== "app") first.focus();
+}
+
+function langSwitch() {
+  return `<div class="lang">${["uk", "en"].map(l => `<button class="chip ${getLang() === l ? "on" : ""}" data-act="lang" data-v="${l}">${l === "uk" ? "UA" : "EN"}</button>`).join("")}</div>`;
+}
+function flash() {
+  return (st.err ? `<div class="alert down">${esc(st.err)}</div>` : "") + (st.msg ? `<div class="alert">${esc(st.msg)}</div>` : "");
+}
+
+// ---------- auth ----------
+function authView() {
+  const m = st.authMode;
+  const form = !S.configured ? `<div class="alert">${t("not_configured")}</div>` : m === "forgot" ? `
+    <form data-form="forgot" class="stack">
+      <label>${t("email")}<input type="email" name="email" required autocomplete="email" autofocus></label>
+      <button class="btn primary">${t("forgot")}</button>
+      <button type="button" class="link" data-act="authmode" data-v="signin">${t("back")}</button>
+    </form>` : `
+    <div class="seg">${["signin", "signup"].map(x => `<button class="${m === x ? "on" : ""}" data-act="authmode" data-v="${x}">${t(x)}</button>`).join("")}</div>
+    <form data-form="${m}" class="stack">
+      <label>${t("email")}<input type="email" name="email" required autocomplete="email" autofocus></label>
+      <label>${t("password")}<input type="password" name="password" required minlength="8" autocomplete="${m === "signup" ? "new-password" : "current-password"}"></label>
+      ${m === "signup" ? `<label>${t("password2")}<input type="password" name="password2" required minlength="8" autocomplete="new-password"></label><p class="hint">${t("pw_hint")}</p>` : ""}
+      <button class="btn primary">${t(m)}</button>
+      ${m === "signin" ? `<button type="button" class="link" data-act="authmode" data-v="forgot">${t("forgot")}</button>` : ""}
+    </form>`;
+  return `<div class="auth">
+    <div class="auth-top">${logo()}${langSwitch()}</div>
+    <h1>${t("app")}</h1><p class="muted">${t("tagline")}</p>
+    <div class="card">${flash()}${form}</div>
+    <button class="btn ghost wide" data-act="demo">${t("demo")}</button>
+    <p class="hint center-t">${t("demo_note")}</p>
+    <p class="fine">${t("disclaimer_short")}</p>
+  </div>`;
+}
+function recoverView() {
+  return `<div class="auth"><div class="auth-top">${logo()}${langSwitch()}</div>
+    <div class="card">${flash()}<form data-form="recover" class="stack">
+      <label>${t("new_password")}<input type="password" name="password" minlength="8" required autocomplete="new-password" autofocus></label>
+      <button class="btn primary">${t("set_password")}</button></form></div></div>`;
+}
+function mfaView() {
+  return `<div class="auth"><div class="auth-top">${logo()}${langSwitch()}</div>
+    <h1>${t("mfa_title")}</h1><p class="muted">${t("mfa_prompt")}</p>
+    <div class="card">${flash()}<form data-form="mfa" class="stack">
+      <label>${t("code")}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus class="code"></label>
+      <button class="btn primary">${t("verify")}</button>
+      <button type="button" class="link" data-act="signout">${t("signout")}</button></form></div></div>`;
+}
+const logo = () => `<div class="logo"><svg viewBox="0 0 32 32" width="28" height="28"><circle cx="16" cy="16" r="11" fill="none" stroke="#2f5fd0" stroke-width="6" stroke-dasharray="38 100"/><circle cx="16" cy="16" r="11" fill="none" stroke="#1f8a7a" stroke-width="6" stroke-dasharray="0 38 18 100"/><circle cx="16" cy="16" r="11" fill="none" stroke="#b7791f" stroke-width="6" stroke-dasharray="0 56 13 100"/></svg></div>`;
+
+// ---------- onboarding ----------
+const OB_STEPS = ["welcome", "goal", "money", "expect", "risk1", "risk2", "prefs"];
+function onboardView() {
+  const a = A(), step = OB_STEPS[st.ob], n = OB_STEPS.length;
+  let body = "";
+  if (step === "welcome") body = `<h1>${t("ob_welcome_t")}</h1><p class="muted">${t("ob_welcome_p")}</p>
+    <div class="card fine-card"><p class="small">${t("disclaimer")}</p>
+    <label class="check"><input type="checkbox" data-bind="accepted" ${st.profile.accepted ? "checked" : ""}> ${t("ob_accept")}</label></div>`;
+  if (step === "goal") body = `<h1>${t("ob_goal_t")}</h1>
+    <div class="choices">
+      <button class="choice ${a.hasGoal ? "on" : ""}" data-act="set" data-k="hasGoal" data-v="true">${t("goal_yes")}</button>
+      <button class="choice ${!a.hasGoal ? "on" : ""}" data-act="set" data-k="hasGoal" data-v="false">${t("goal_no")}</button>
+    </div>
+    ${a.hasGoal ? `<div class="grid2">
+      <label>${t("goal_amount")} (${a.currency})<input type="number" min="0" step="1000" data-bind="goalAmount" value="${a.goalAmount}"></label>
+      <label>${t("goal_year")}<input type="number" min="${E.THIS_YEAR + 1}" max="${E.THIS_YEAR + 60}" data-bind="goalYear" value="${a.goalYear}"></label></div>`
+      : `<label>${t("horizon")}: <b data-out="horizon">${t("years", { n: a.horizon })}</b><input type="range" min="1" max="40" data-bind="horizon" value="${a.horizon}"></label>`}`;
+  if (step === "money") body = `<h1>${t("ob_money_t")}</h1>
+    <label>${t("currency")}<select data-bind="currency">${CURRENCIES.map(c => `<option ${c === a.currency ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+    <div class="grid2"><label>${t("capital")}<input type="number" min="0" step="100" data-bind="capital" value="${a.capital}"></label>
+    <label>${t("monthly")}<input type="number" min="0" step="50" data-bind="monthly" value="${a.monthly}"></label></div>
+    ${a.currency !== "USD" && st.market?.fx?.[a.currency] ? `<p class="hint">${t("fx_note", { r: num(st.market.fx[a.currency], 2), c: a.currency })}</p>` : ""}`;
+  if (step === "expect") body = `<h1>${t("ob_expect_t")}</h1><p class="muted">${t("ob_expect_p")}</p>
+    <label>${t("exp_return")}: <b data-out="expReturn">${a.expReturn}%</b><input type="range" min="1" max="20" step="0.5" data-bind="expReturn" value="${a.expReturn}"></label>`;
+  if (step === "risk1" || step === "risk2") {
+    const qs = step === "risk1" ? E.RISK_QUESTIONS.slice(0, 3) : E.RISK_QUESTIONS.slice(3);
+    body = `<h1>${t("ob_risk_t")}</h1><p class="muted">${t("ob_risk_p")}</p>` + qs.map(q => `<div class="q"><h3>${t(q)}</h3><div class="choices">
+      ${t(q + "_o").map((o, i) => `<button class="choice ${a.risk[q] === i ? "on" : ""}" data-act="risk" data-q="${q}" data-v="${i}">${o}</button>`).join("")}</div></div>`).join("");
+  }
+  if (step === "prefs") body = `<h1>${t("ob_prefs_t")}</h1>
+    <div class="q"><h3>${t("crypto_q")}</h3><div class="choices row">
+      <button class="choice ${a.crypto ? "on" : ""}" data-act="set" data-k="crypto" data-v="true">${t("yes")}</button>
+      <button class="choice ${!a.crypto ? "on" : ""}" data-act="set" data-k="crypto" data-v="false">${t("no")}</button></div></div>
+    <div class="q"><h3>${t("share_q")}</h3><div class="choices">
+      <button class="choice ${a.shareClass === "acc" ? "on" : ""}" data-act="set" data-k="shareClass" data-v="acc"><b>${t("acc")}</b><span>${t("acc_p")}</span></button>
+      <button class="choice ${a.shareClass === "dist" ? "on" : ""}" data-act="set" data-k="shareClass" data-v="dist"><b>${t("dist")}</b><span>${t("dist_p")}</span></button></div></div>
+    <div class="q"><h3>${t("broker_q")}</h3>${brokerFields()}</div>`;
+  const canNext = step === "welcome" ? st.profile.accepted : step.startsWith("risk") ? (step === "risk1" ? E.RISK_QUESTIONS.slice(0, 3) : E.RISK_QUESTIONS.slice(3)).every(q => a.risk[q] != null) : true;
+  return `<div class="ob">
+    <div class="ob-top">${logo()}<span class="muted small">${t("step", { a: st.ob + 1, b: n })}</span>${langSwitch()}</div>
+    <div class="progress"><i style="width:${(st.ob + 1) / n * 100}%"></i></div>
+    <div class="ob-body">${flash()}${body}</div>
+    <div class="ob-nav">
+      ${st.ob > 0 ? `<button class="btn ghost" data-act="ob" data-v="-1">${t("back")}</button>` : (st.profile.onboarded ? `<button class="btn ghost" data-act="ob-cancel">${t("cancel")}</button>` : "<span></span>")}
+      <button class="btn primary" data-act="ob" data-v="1" ${canNext ? "" : "disabled"}>${st.ob === n - 1 ? t("finish") : t("next")}</button>
+    </div></div>`;
+}
+function brokerFields() {
+  const a = A();
+  return `<select data-bind="broker">${Object.keys(BROKERS).map(b => `<option value="${b}" ${a.broker === b ? "selected" : ""}>${t("b_" + b)}</option>`).join("")}</select>
+    <div class="grid4 fees">
+      <label>${t("fee_pct")}<input type="number" step="0.01" min="0" data-fee="pct" value="${a.fees.pct}"></label>
+      <label>${t("fee_share")}<input type="number" step="0.001" min="0" data-fee="perShare" value="${a.fees.perShare}"></label>
+      <label>${t("fee_order")}<input type="number" step="0.1" min="0" data-fee="perOrder" value="${a.fees.perOrder}"></label>
+      <label>${t("fee_min")}<input type="number" step="0.1" min="0" data-fee="min" value="${a.fees.min}"></label></div>`;
+}
+
+// ---------- app shell ----------
+function curTab() { const h = location.hash.replace("#/", ""); return TABS.includes(h) ? h : "overview"; }
+function shell() {
+  const tab = curTab();
+  return `<header class="top">${logo()}<b class="brand">${t("app")}</b><span id="savestate" class="muted small">${st.saveState}</span>
+      <span class="grow"></span>${langSwitch()}</header>
+    <nav class="tabs">${TABS.map(x => `<a href="#/${x}" class="${x === tab ? "on" : ""}"><span class="ic">${TAB_ICONS[x]}</span>${t("t_" + x)}</a>`).join("")}</nav>
+    <main id="main">${flash()}${st.demo ? `<div class="alert small">${t("demo_note")}</div>` : ""}<div id="tab">${TABV[tab]()}</div>
+      <p class="fine">${t("disclaimer_short")} <a href="#/learn">${t("ln_disc")}</a></p></main>`;
+}
+function afterShell() {
+  const on = $(".tabs a.on"); if (on) on.scrollIntoView({ block: "nearest", inline: "center" });
+}
+
+// ---------- shared pieces ----------
+const P = () => st.profile.portfolio;
+const stats = () => E.stats(P(), A().shareClass, st.market);
+function prices() {
+  const out = {};
+  for (const [tk, f] of Object.entries(st.market?.prices || {})) out[tk] = f.usd;
+  return out;
+}
+function levelName(l) { return t("lvl" + l); }
+function kpis(s) {
+  const a = A(), years = E.horizonYears(a);
+  const mc = mcRun();
+  const goal = a.hasGoal ? toUSD(a.goalAmount) : null;
+  return `<div class="kpis">
+    <div class="kpi"><span>${t("exp_ret")}</span><b>${pc(s.ret)}</b><em>${t("per_year")}, ${t("after_fees")}</em></div>
+    <div class="kpi"><span>${t("volatility")}</span><b>±${pc(s.vol, 0)}</b><em>${t("per_year")}</em></div>
+    <div class="kpi"><span>${t("bad_year")}</span><b class="${s.badYear < 0 ? "dn" : ""}">${pc(s.badYear, 0)}</b></div>
+    ${goal ? `<div class="kpi"><span>${t("goal_prob")}</span><b>${Math.round(E.probAtLeast(mc.last, goal) * 100)}%</b><em>${money(goal)} ${t("by_year", { y: a.goalYear })}</em></div>`
+      : `<div class="kpi"><span>${t("median_result")}</span><b>${money(mc.bands[years].p50)}</b><em>${t("by_year", { y: E.THIS_YEAR + years })}</em></div>`}
+  </div>`;
+}
+let mcCache = { key: "", res: null };
+function mcRun() {
+  const a = A(), s = stats(), years = E.horizonYears(a);
+  const key = [a.capital, a.monthly, a.currency, s.ret, s.vol, years, st.real, fxRate()].join("|");
+  if (mcCache.key !== key) mcCache = { key, res: E.monteCarlo({ capital: toUSD(a.capital), monthly: toUSD(a.monthly), ret: s.ret, vol: s.vol, years, real: st.real }) };
+  return mcCache.res;
+}
+function slices() {
+  return E.weights(P()).map(x => ({ label: E.fundOf(x.key, P().sleeves[x.key], A().shareClass), sub: sleeveName(x.key), w: x.w, color: x.sleeve.color }));
+}
+function realityCard() {
+  const a = A(), rc = E.realityCheck(a, P(), st.market, toUSD);
+  if (!rc.issues.length) return `<div class="card ok-card"><h3>${t("rc_title")}</h3><p>✓ ${t("rc_ok")}</p></div>`;
+  let html = `<div class="card warn-card"><h3>${t("rc_title")}</h3>`;
+  const fixes = [];
+  for (const i of rc.issues) {
+    if (i.k === "rc_unrealistic") { html += `<p>${t(i.k, i.v)}</p>`; fixes.push(["expect", (rc.st.ret * 100).toFixed(1), t("fix_expect", { r: (rc.st.ret * 100).toFixed(1) })]); }
+    if (i.k === "rc_expect") {
+      html += `<p>${t(i.k, i.v)}${i.v.need ? " " + t("rc_need_level", { n: i.v.need }) : ""}</p>`;
+      fixes.push(["expect", i.v.r, t("fix_expect", { r: i.v.r })]);
+      if (i.v.need && i.v.need <= 5) fixes.push(["level", i.v.need, t("fix_level", { n: i.v.need })]);
+    }
+    if (i.k === "rc_goal") {
+      html += `<p>${i.v.req === null ? t("rc_goal_impossible") : t("rc_goal", i.v)}</p>`;
+      fixes.push(["monthly", Math.ceil(fromUSD(i.v.monthly) / 10) * 10, t("fix_monthly", { m: money(i.v.monthly) })]);
+      if (i.v.year) fixes.push(["year", i.v.year, t("fix_year", { y: i.v.year })]);
+      fixes.push(["goal", Math.floor(fromUSD(i.v.goal) / 1000) * 1000, t("fix_goal", { g: money(i.v.goal) })]);
+      const p = E.riskProfile(a);
+      if (p.level < 5 && !p.caps.length) fixes.push(["level", p.level + 1, t("fix_level", { n: p.level + 1 })]);
+    }
+  }
+  const seen = new Set();
+  html += `<p class="muted small">${t("rc_options")}</p><div class="btnrow">${fixes.filter(f => { const k = f[0] + f[1]; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map(f => `<button class="btn small" data-act="fix" data-k="${f[0]}" data-v="${f[1]}">${f[2]}</button>`).join("")}</div></div>`;
+  return html;
+}
+
+// ---------- tabs ----------
+const TABV = {
+  overview() {
+    const s = stats(), rp = E.riskProfile(A());
+    return `<div class="cols">
+      <section class="card"><h2>${t("ov_what")}</h2>${donut(slices())}
+        <div class="btnrow"><a class="btn small" href="#/edit">${t("open_edit")}</a><a class="btn small ghost" href="#/buy">${t("t_buy")}</a></div></section>
+      <section><div class="card"><h3>${t("ov_level")}</h3><div class="level"><b>${rp.level}</b><div><div class="lname">${levelName(rp.level)}</div><div class="muted small">${t("level")} ${t("level_n", { n: rp.level })}</div></div></div>
+        ${levelBar(rp.level)}</div>
+        ${kpis(s)}${realityCard()}</section></div>`;
+  },
+  profile() {
+    const a = A(), rp = E.riskProfile(a);
+    const goal = a.hasGoal ? `${money(toUSD(a.goalAmount))} ${t("by_year", { y: a.goalYear })}` : `${t("no_goal")} · ${t("years", { n: a.horizon })}`;
+    return `<div class="cols"><section class="card"><h2>${t("t_profile")}</h2>
+      <dl class="dl">
+        <dt>${t("ob_goal_t")}</dt><dd>${goal}</dd>
+        <dt>${t("capital")}</dt><dd>${money(toUSD(a.capital))}</dd>
+        <dt>${t("monthly")}</dt><dd>${money(toUSD(a.monthly))}</dd>
+        <dt>${t("exp_return")}</dt><dd>${a.expReturn}%</dd>
+        <dt>${t("crypto_q")}</dt><dd>${a.crypto ? t("yes") : t("no")}</dd>
+        <dt>${t("share_q")}</dt><dd>${t(a.shareClass)}</dd>
+        <dt>${t("broker_q")}</dt><dd>${t("b_" + a.broker)}</dd>
+      </dl><button class="btn" data-act="redo">${t("edit_answers")}</button></section>
+      <section><div class="card"><h3>${t("level")}</h3>
+        <div class="level"><b>${rp.level}</b><div><div class="lname">${levelName(rp.level)}</div><div class="muted small">${t("level_n", { n: rp.level })}</div></div></div>
+        ${levelBar(rp.level)}
+        <div class="seg five">${[1, 2, 3, 4, 5].map(l => `<button class="${l === rp.level ? "on" : ""}" data-act="level" data-v="${l}">${l}</button>`).join("")}</div>
+        ${rp.caps.map(c => `<p class="small warn">${t(c)}</p>`).join("")}
+        ${a.levelOverride ? `<p class="small muted">${t("override_note", { n: rp.natural })} <button class="link" data-act="level" data-v="0">${t("reset_level")}</button></p>` : ""}
+      </div>${realityCard()}</section></div>`;
+  },
+  portfolio() {
+    const ws = E.weights(P());
+    return `<section class="card"><h2>${t("t_portfolio")}</h2>${donut(slices())}</section>
+      <div class="list">${ws.map(x => fundCard(x)).join("")}</div>`;
+  },
+  edit() {
+    return `<div class="cols"><section class="card"><h2>${t("t_edit")}</h2><p class="muted small">${t("edit_p")}</p>
+      <div id="sliders">${SLEEVES.map(s => sliderRow(s)).join("")}</div>
+      <div class="totalrow"><span>${t("total")}: <b id="total">${num(E.rawTotal(P()))}%</b></span>
+      <span class="btnrow"><button class="btn small" data-act="normalize">${t("normalize")}</button><button class="btn small ghost" data-act="resetmodel">${t("reset_model")}</button></span></div></section>
+      <section id="live">${liveEdit()}</section></div>`;
+  },
+  forecast() {
+    const a = A(), years = E.horizonYears(a), mc = mcRun();
+    const goal = a.hasGoal ? toUSD(a.goalAmount) * (st.real ? 1 : 1) : null;
+    const b = mc.bands[years];
+    return `<section class="card"><h2>${t("t_forecast")}</h2><p class="muted small">${t("fc_p")}</p>
+      <label class="check"><input type="checkbox" data-act="real" ${st.real ? "checked" : ""}> ${t("fc_real")}</label>
+      ${fan(mc, { goal, fmt: v => money(v), years, startYear: E.THIS_YEAR, labels: { band: t("fc_band"), median: t("fc_median"), invested: t("fc_invested"), goal: t("fc_goal") } })}
+      <div class="kpis">
+        <div class="kpi"><span>${t("fc_p10")}</span><b>${money(b.p10)}</b></div>
+        <div class="kpi"><span>${t("fc_median")}</span><b>${money(b.p50)}</b></div>
+        <div class="kpi"><span>${t("fc_p90")}</span><b>${money(b.p90)}</b></div>
+        <div class="kpi"><span>${t("fc_invested")}</span><b>${money(mc.invested(years))}</b></div>
+        ${goal ? `<div class="kpi"><span>${t("goal_prob")}</span><b>${Math.round(E.probAtLeast(mc.last, goal) * 100)}%</b></div>` : ""}
+        <div class="kpi"><span>${t("fc_dd")}</span><b class="dn">${pc(mc.ddMedian, 0)}</b><em>${t("fc_dd_bad")}: ${pc(mc.ddBad, 0)}</em></div>
+      </div></section>`;
+  },
+  stress() {
+    const a = A();
+    const amt = st.stressAmt ?? Math.max(1000, Math.round(a.capital + holdingsValueLocal())) ;
+    const scs = E.scenarios(st.market);
+    const row = sc => {
+      const r = E.stressResult(P(), sc), mkt = sc.shocks.SPY;
+      const w = Math.min(100, Math.abs(r.total) * 100 / 0.6 * 100 / 100);
+      return `<div class="sc"><div class="sc-h"><b>${t(sc.key)}</b><span class="${r.total < 0 ? "dn" : "up"} big">${r.total > 0 ? "+" : ""}${pc(r.total, 1)}</span></div>
+        <div class="muted small">${sc.period ? sc.period + " · " : ""}${t(sc.key + "_n")}</div>
+        <div class="sbar"><i class="${r.total < 0 ? "neg" : "pos"}" style="width:${w}%"></i></div>
+        <div class="small">${money(toUSD(amt) * r.total)} ${mkt != null ? `<span class="muted"> · ${t("st_market")}: ${pc(mkt, 0)}</span>` : ""}</div>
+        ${r.assumed.length ? `<div class="hint">${t("st_assumed", { s: r.assumed.map(sleeveName).join(", ") })}</div>` : ""}</div>`;
+    };
+    return `<section class="card"><h2>${t("t_stress")}</h2><p class="muted small">${t("st_p")}</p>
+      <label class="inline">${t("st_on")} (${a.currency}) <input type="number" min="0" step="500" data-act="stressamt" value="${amt}"></label></section>
+      <h3 class="sect">${t("st_hist")}</h3><div class="grid-cards">${scs.filter(s => s.kind === "hist").map(row).join("")}</div>
+      <h3 class="sect">${t("st_hypo")}</h3><div class="grid-cards">${scs.filter(s => s.kind === "hypo").map(row).join("")}</div>`;
+  },
+  divers() {
+    const ex = E.exposures(P()), s = stats();
+    const mk = (obj, pre) => bars(Object.entries(obj).filter(([, v]) => v > 0.001).sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ label: t(pre + k) === pre + k ? k : t(pre + k), v })), v => pc(v, 0));
+    return `<div class="kpis"><div class="kpi"><span>${t("div_ratio")}</span><b>${s.divRatio.toFixed(2)}</b><em>${t("div_ratio_p")}</em></div>
+        <div class="kpi"><span>${t("eff_n")}</span><b>${s.effN.toFixed(1)}</b></div></div>
+      <div class="grid-cards two">
+        <section class="card"><h3>${t("dv_kinds")}</h3>${mk(ex.kinds, "k_")}</section>
+        <section class="card"><h3>${t("dv_regions")}</h3>${mk(ex.regions, "r_")}</section>
+        <section class="card"><h3>${t("dv_currencies")}</h3>${mk(ex.currencies, "c_")}</section>
+        <section class="card"><h3>${t("dv_sectors")}</h3>${mk(ex.sectors, "s_")}</section></div>
+      ${warnBox()}`;
+  },
+  buy() {
+    const a = A();
+    if (st.buyAmt == null) st.buyAmt = a.monthly;
+    return `<section class="card"><h2>${t("t_buy")}</h2><p class="muted small">${t("buy_p")}</p>
+      <div class="grid2"><label>${t("buy_amount")} (${a.currency})<input type="number" min="0" step="50" data-act="buyamt" value="${st.buyAmt}"></label>
+      <label>${t("min_order")}<input type="number" min="1" step="10" data-bind="minOrder" value="${a.minOrder}"></label></div>
+      <p class="hint">${t("min_order_p")}</p>
+      <details><summary>${t("broker_q")}: ${t("b_" + a.broker)}</summary>${brokerFields()}</details></section>
+      <section class="card" id="buyplan">${buyTable()}</section>`;
+  },
+  holdings() {
+    const ws = E.weights(P()), pr = prices(), h = st.profile.holdings;
+    const tickers = [...new Set([...ws.map(x => E.fundOf(x.key, P().sleeves[x.key], A().shareClass)), ...Object.keys(h)])];
+    const total = tickers.reduce((s, tk) => s + (h[tk] || 0) * (pr[tk] || 0), 0);
+    const tgt = Object.fromEntries(ws.map(x => [E.fundOf(x.key, P().sleeves[x.key], A().shareClass), x.w]));
+    return `<section class="card"><h2>${t("t_holdings")}</h2><p class="muted small">${t("hd_p")}</p>
+      <table class="tbl"><thead><tr><th>${t("buy_fund")}</th><th>${t("buy_shares")}</th><th class="r">${t("hd_value")}</th><th class="r">${t("hd_now")} / ${t("hd_target")}</th></tr></thead><tbody>
+      ${tickers.map(tk => { const v = (h[tk] || 0) * (pr[tk] || 0); return `<tr><td><b>${tk}</b><div class="muted small fname">${esc(FUNDS[tk]?.name || "")}</div></td>
+        <td><input type="number" min="0" step="1" class="sm" data-hold="${esc(tk)}" value="${h[tk] || 0}"></td>
+        <td class="r">${pr[tk] ? usd(v, 0) : "—"}</td><td class="r">${total ? pc(v / total, 0) : "—"} / ${tgt[tk] ? pc(tgt[tk], 0) : "0%"}</td></tr>`; }).join("")}
+      </tbody><tfoot><tr><td>${t("hd_total")}</td><td></td><td class="r"><b>${usd(total, 0)}</b></td><td class="r">${A().currency !== "USD" ? money(total) : ""}</td></tr></tfoot></table>
+      <form data-form="addhold" class="inline"><input name="tk" placeholder="${t("hd_other")}" maxlength="12" class="sm"><input name="n" type="number" min="0" step="1" class="sm" placeholder="${t("buy_shares")}"><button class="btn small">${t("add")}</button></form>
+      </section>`;
+  },
+  funds() {
+    const m = st.market?.prices || {};
+    return `<section class="card"><h2>${t("t_funds")}</h2><p class="muted small">${t("fd_p")}</p>${st.market ? `<p class="hint">${t("prices_as_of", { d: st.market.as_of })}</p>` : ""}</section>
+      ${SLEEVES.map(s => `<h3 class="sect"><i class="dot" style="background:${s.color}"></i>${sleeveName(s.key)}</h3><p class="muted small">${t("d_" + s.key)}</p>
+        <div class="grid-cards">${[...new Set(s.options.flatMap(o => [o.acc, o.dist]).filter(Boolean))].map(tk => { const f = FUNDS[tk], p = m[tk]; return `<div class="card fund">
+          <div class="sc-h"><b>${tk}</b><span class="tag">${t("type_" + f.type)}</span></div><div class="small">${esc(f.name)}</div>
+          <div class="facts"><span>${t("ter")}: ${num(f.ter, 2)}%${t("per_year_short")}</span><span>${t("exchange")}: ${f.ex}</span><span>${t("dom_" + f.dom)}</span>
+          ${p ? `<span>${t("price")}: ${p.px} ${p.cur}</span>${p.ret1y != null ? `<span>${t("ret1y")}: <b class="${p.ret1y < 0 ? "dn" : "up"}">${pc(p.ret1y, 1)}</b></span>` : ""}` : ""}</div></div>`; }).join("")}</div>`).join("")}`;
+  },
+  learn() {
+    return `<section class="card prose"><h2>${t("ln_title")}</h2>${[1, 2, 3, 4, 5, 6, 7].map(i => `<h3>${t("ln_" + i + "t")}</h3><p>${t("ln_" + i + "p")}</p>`).join("")}
+      <h3>${t("ln_disc")}</h3><p>${t("disclaimer")}</p></section>`;
+  },
+  account() {
+    return `<div class="cols"><section class="card"><h2>${t("t_account")}</h2>
+      ${st.user ? `<p>${t("ac_email")} <b>${esc(st.user.email)}</b></p>` : `<p>${t("ac_demo")}</p>${S.configured ? `<button class="btn primary" data-act="leave-demo">${t("ac_demo_signup")}</button>` : ""}`}
+      <div class="btnrow"><button class="btn" data-act="redo">${t("ac_redo")}</button><button class="btn ghost" data-act="export">${t("ac_export")}</button></div>
+      ${st.user ? `<div class="btnrow"><button class="btn ghost" data-act="signout">${t("signout")}</button><button class="btn danger" data-act="delete">${t("ac_delete")}</button></div>` : ""}
+      </section>
+      <section>${st.user ? `<div class="card" id="mfa-card">${t("loading")}</div>
+        <div class="card"><h3>${t("ac_password")}</h3><form data-form="changepw" class="stack"><label>${t("new_password")}<input type="password" name="password" minlength="8" required autocomplete="new-password"></label><button class="btn">${t("set_password")}</button></form></div>` : ""}
+        <div class="card"><h3>${t("ac_install")}</h3><p class="small muted">${t("ac_install_p")}</p>${st.installEvt ? `<button class="btn" data-act="install">${t("ac_install")}</button>` : ""}</div></section></div>`;
+  },
+};
+
+function levelBar(l) { return `<div class="lbar">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= l ? "on" : ""}"></i>`).join("")}</div>`; }
+
+function fundCard(x) {
+  const s = x.sleeve, ps = P().sleeves[x.key], opt = s.options[ps.opt || 0], used = E.fundOf(x.key, ps, A().shareClass);
+  const f = FUNDS[used], pr = st.market?.prices?.[used];
+  const pair = `<span class="pair"><span class="${opt.acc === used ? "on" : ""}">${opt.acc || "—"}</span> / <span class="${opt.dist === used ? "on" : ""}">${opt.dist || "—"}</span></span>`;
+  const notes = [opt.noAccNote ? t("no_acc", { t: opt.dist }) : "", opt.noPayout ? t("no_payout") : "", opt.eur ? t("eur_note") : "", opt.devOnly ? t("dev_note") : ""].filter(Boolean);
+  return `<div class="card fundrow"><div class="fr-l"><i class="dot big" style="background:${s.color}"></i><div>
+    <div class="fr-h"><b>${sleeveName(x.key)}</b><span class="w">${pc(x.w, 0)}</span></div>
+    <div class="small">${t("pair")}: ${pair} · ${t("using")} <b>${used}</b> — ${esc(f?.name || "")}</div>
+    <p class="small muted">${t("d_" + x.key)}</p>${notes.map(n => `<p class="hint">ⓘ ${n}</p>`).join("")}
+    <div class="facts"><span>${t("ter")}: ${num(f?.ter ?? 0, 2)}%${t("per_year_short")}</span><span>${t("exchange")}: ${f?.ex}</span>${pr ? `<span>${t("price")}: ${pr.px} ${pr.cur}</span>` : ""}</div></div></div></div>`;
+}
+
+function sliderRow(s) {
+  const ps = P().sleeves[s.key];
+  const max = s.key === "crypto" ? CRYPTO_CAP : 100;
+  return `<div class="srow ${ps.on ? "" : "off"}" data-row="${s.key}">
+    <label class="sw"><input type="checkbox" data-act="toggle" data-k="${s.key}" ${ps.on ? "checked" : ""}><i class="dot" style="background:${s.color}"></i>${sleeveName(s.key)}</label>
+    <input type="range" min="0" max="${max}" step="1" value="${ps.w}" data-slide="${s.key}" ${ps.on ? "" : "disabled"}>
+    <b class="sv" data-sv="${s.key}">${ps.w}%</b>
+    <select data-swap="${s.key}" ${ps.on ? "" : "disabled"} title="${t("swap")}">${s.options.map((o, i) => `<option value="${i}" ${i === (ps.opt || 0) ? "selected" : ""}>${o.acc || "—"} / ${o.dist || "—"}</option>`).join("")}</select>
+  </div>`;
+}
+function liveEdit() {
+  const s = stats();
+  return `<div class="card">${donut(slices(), { small: true })}</div>${kpis(s)}
+    <div class="kpis"><div class="kpi"><span>${t("div_ratio")}</span><b>${s.divRatio.toFixed(2)}</b></div><div class="kpi"><span>${t("eff_n")}</span><b>${s.effN.toFixed(1)}</b></div></div>${warnBox()}`;
+}
+function warnBox() {
+  const ws = E.warnings(P(), A(), stats());
+  return `<div class="card"><h3>${t("warnings")}</h3>${ws.length ? ws.map(w => {
+    const v = { ...w.v };
+    if (w.k === "w_single") v.s = sleeveName(v.s);
+    if (w.k === "w_sector") v.s = t("s_" + v.s);
+    return `<p class="warn small">⚠ ${t(w.k, v)}</p>`;
+  }).join("") : `<p class="up small">✓ ${t("no_warnings")}</p>`}</div>`;
+}
+function holdingsValueLocal() {
+  const pr = prices(); let v = 0;
+  for (const [tk, n] of Object.entries(st.profile.holdings || {})) v += n * (pr[tk] || 0);
+  return fromUSD(v);
+}
+function buyTable() {
+  const a = A(), pr = prices();
+  const plan = E.buyPlan(P(), a, toUSD(st.buyAmt), st.profile.holdings, pr);
+  const noPrice = plan.rows.some(r => !r.price);
+  const bought = plan.rows.filter(r => r.shares);
+  return `<h3>${t("t_buy")}</h3><div class="buylist">${bought.map(r => `<div class="buyrow"><div><i class="dot" style="background:${SLEEVE[r.key].color}"></i><b>${r.t}</b>
+      <div class="muted small">${sleeveName(r.key)} · ${pc(r.w, 0)}</div></div>
+      <div class="r"><b>${r.shares} × ${usd(r.price)}</b><div class="muted small">${usd(r.cost)} + ${t("buy_fee").toLowerCase()} ${usd(r.fee)}</div></div></div>`).join("") || `<p class="muted">—</p>`}</div>
+    <div class="buysum"><span>${t("buy_total")}</span><b>${usd(plan.cost + plan.fee)}</b></div>
+    <div class="buysum muted"><span>${t("buy_left")}</span><span>${usd(plan.left)}</span></div>
+    <p class="small ${plan.feePct > 0.01 ? "warn" : "muted"}">${t("buy_fee_pct", { p: num(plan.feePct * 100, 2) })}.${plan.feePct > 0.01 ? " " + t("buy_fee_high") : ""}</p>
+    ${plan.skipped.length ? `<p class="hint">${t("buy_skipped", { t: plan.skipped.join(", ") })}</p>` : ""}
+    ${plan.tooExpensive.length ? `<p class="hint">${t("buy_expensive", { t: plan.tooExpensive.join(", ") })}</p>` : ""}
+    ${noPrice ? `<p class="hint warn">${t("buy_noprice")}</p>` : ""}
+    ${st.market ? `<p class="hint">${t("prices_as_of", { d: st.market.as_of })}${a.currency !== "USD" && st.market.fx?.[a.currency] ? " · " + t("fx_note", { r: num(st.market.fx[a.currency], 2), c: a.currency }) : ""}</p>` : ""}
+    ${plan.cost ? `<button class="btn" data-act="record">${t("buy_record")}</button>` : ""}`;
+}
+
+async function paintMfa() {
+  const el = $("#mfa-card"); if (!el) return;
+  try {
+    if (st.enroll) {
+      el.innerHTML = `<h3>${t("ac_2fa")}</h3><p class="small">${t("ac_2fa_scan")}</p>
+        <div class="qr"><img alt="QR" src="${st.enroll.totp.qr_code}"></div>
+        <p class="small muted">${t("ac_secret")}: <code>${esc(st.enroll.totp.secret)}</code></p>
+        <form data-form="enroll" class="stack"><label>${t("ac_2fa_enter")}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required class="code"></label>
+        <div class="btnrow"><button class="btn primary">${t("verify")}</button><button type="button" class="btn ghost" data-act="enroll-cancel">${t("cancel")}</button></div></form>`;
+      return;
+    }
+    const f = await S.totpFactors();
+    el.innerHTML = `<h3>${t("ac_2fa")}</h3><p class="small ${f.length ? "up" : "warn"}">${f.length ? t("ac_2fa_on") : t("ac_2fa_off")}</p>
+      ${f.length ? `<button class="btn ghost" data-act="unenroll" data-v="${f[0].id}">${t("ac_2fa_disable")}</button>` : `<button class="btn primary" data-act="enroll">${t("ac_2fa_enable")}</button>`}`;
+  } catch (e) { el.innerHTML = `<p class="dn small">${esc(e.message)}</p>`; }
+}
+
+// ---------- events ----------
+function setAnswer(k, v) {
+  const a = A();
+  if (k === "accepted") { st.profile.accepted = v; return; }
+  if (["goalAmount", "goalYear", "capital", "monthly", "expReturn", "horizon", "minOrder"].includes(k)) v = Math.max(0, +v || 0);
+  if (k === "broker") { a.fees = { ...BROKERS[v] }; }
+  a[k] = v;
+}
+
+app.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const act = b.dataset.act, v = b.dataset.v;
+  if (["toggle", "real"].includes(act)) return; // handled on change
+  st.err = null; st.msg = null;
+  try {
+    if (act === "lang") { setLang(v); if (st.saveState) st.saveState = ""; draw(); if (st.view === "app" && curTab() === "account") paintMfa(); return; }
+    if (act === "authmode") { st.authMode = v; draw(); return; }
+    if (act === "demo") { localStorage.setItem("pb_demo", "1"); st.demo = true; st.user = null; await openProfile(); return; }
+    if (act === "leave-demo") { localStorage.removeItem("pb_demo"); st.demo = false; st.view = "auth"; st.authMode = "signup"; draw(); return; }
+    if (act === "signout") { if (S.sb) await S.sb.auth.signOut(); st.user = null; st.profile = null; st.demo = false; localStorage.removeItem("pb_demo"); st.view = "auth"; location.hash = ""; draw(); return; }
+    if (act === "set") { setAnswer(b.dataset.k, v === "true" ? true : v === "false" ? false : v); draw(); return; }
+    if (act === "risk") { A().risk[b.dataset.q] = +v; draw(); return; }
+    if (act === "ob") {
+      const nx = st.ob + (+v);
+      if (nx >= OB_STEPS.length) {
+        A().levelOverride = null; rebuild(); st.profile.onboarded = true; st.view = "app"; location.hash = "#/overview"; changed(); return;
+      }
+      st.ob = Math.max(0, nx); draw(); window.scrollTo(0, 0); return;
+    }
+    if (act === "ob-cancel") { st.view = "app"; draw(); return; }
+    if (act === "redo") { st.view = "onboard"; st.ob = 1; draw(); return; }
+    if (act === "level") { A().levelOverride = +v || null; rebuild(); changed(); return; }
+    if (act === "fix") {
+      const a = A(), k = b.dataset.k;
+      if (k === "expect") a.expReturn = +v;
+      if (k === "level") { a.levelOverride = +v; rebuild(); }
+      if (k === "monthly") a.monthly = +v;
+      if (k === "year") a.goalYear = +v;
+      if (k === "goal") a.goalAmount = +v;
+      changed(); return;
+    }
+    if (act === "normalize") {
+      const tot = E.rawTotal(P()); if (!tot) return;
+      const keys = SLEEVES.filter(s => P().sleeves[s.key].on).map(s => s.key);
+      let sum = 0; keys.forEach(k => { P().sleeves[k].w = Math.round(P().sleeves[k].w * 100 / tot); sum += P().sleeves[k].w; });
+      const big = keys.sort((x, y) => P().sleeves[y].w - P().sleeves[x].w)[0]; if (big) P().sleeves[big].w += 100 - sum;
+      P().edited = true; changed(); return;
+    }
+    if (act === "resetmodel") { rebuild(); changed(); return; }
+    if (act === "record") {
+      const plan = E.buyPlan(P(), A(), toUSD(st.buyAmt), st.profile.holdings, prices());
+      for (const r of plan.rows) if (r.shares) st.profile.holdings[r.t] = (st.profile.holdings[r.t] || 0) + r.shares;
+      st.msg = t("buy_recorded"); changed(); return;
+    }
+    if (act === "export") {
+      const blob = new Blob([JSON.stringify(st.profile, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "portfolio-builder.json"; a.click(); return;
+    }
+    if (act === "delete") {
+      if (!confirm(t("ac_delete_q"))) return;
+      await S.deleteProfile(st.user); st.profile = newProfile(); st.msg = t("ac_deleted"); st.view = "onboard"; st.ob = 0; draw(); return;
+    }
+    if (act === "install") { st.installEvt?.prompt(); return; }
+    if (act === "enroll") { st.enroll = await S.enrollTotp(); paintMfa(); return; }
+    if (act === "enroll-cancel") { if (st.enroll) await S.unenrollTotp(st.enroll.id).catch(() => {}); st.enroll = null; paintMfa(); return; }
+    if (act === "unenroll") { await S.unenrollTotp(v); st.msg = t("ac_2fa_removed"); draw(); paintMfa(); return; }
+  } catch (err) { console.error(err); st.err = err.message || String(err); draw(); if (st.view === "app" && curTab() === "account") paintMfa(); }
+});
+
+app.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, kind = f.dataset.form, d = Object.fromEntries(new FormData(f));
+  st.err = null; st.msg = null;
+  const btn = f.querySelector("button:not([type=button])"); if (btn) btn.disabled = true;
+  try {
+    if (kind === "signin") {
+      const { data, error } = await S.sb.auth.signInWithPassword({ email: d.email.trim(), password: d.password });
+      if (error) throw error;
+      st.user = data.user; st.demo = false; localStorage.removeItem("pb_demo"); await afterLogin(); return;
+    }
+    if (kind === "signup") {
+      if (d.password !== d.password2) throw new Error(t("pw_mismatch"));
+      const { data, error } = await S.sb.auth.signUp({ email: d.email.trim(), password: d.password, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (error) throw error;
+      if (!data.session) { st.msg = t("check_email"); st.authMode = "signin"; draw(); return; }
+      st.user = data.user; st.demo = false; localStorage.removeItem("pb_demo");
+      // carry over a demo portfolio, if one was built on this device
+      const local = await S.loadProfile(null);
+      await openProfile();
+      if (local?.onboarded && !st.profile.onboarded) { st.profile = local; st.view = "app"; changed(); }
+      return;
+    }
+    if (kind === "forgot") {
+      const { error } = await S.sb.auth.resetPasswordForEmail(d.email.trim(), { redirectTo: location.origin + location.pathname });
+      if (error) throw error;
+      st.msg = t("reset_sent"); st.authMode = "signin"; draw(); return;
+    }
+    if (kind === "recover" || kind === "changepw") {
+      const { error } = await S.sb.auth.updateUser({ password: d.password });
+      if (error) throw error;
+      st.msg = t("password_saved");
+      if (kind === "recover") { history.replaceState(null, "", location.pathname); st.user = await S.currentUser(); if (st.user) await afterLogin(); else { st.view = "auth"; draw(); } }
+      else draw();
+      return;
+    }
+    if (kind === "mfa") {
+      const fs = await S.totpFactors();
+      try { await S.verifyTotp(fs[0].id, d.code.trim()); } catch { throw new Error(t("bad_code")); }
+      await openProfile(); return;
+    }
+    if (kind === "enroll") {
+      try { await S.verifyTotp(st.enroll.id, d.code.trim()); } catch { throw new Error(t("bad_code")); }
+      st.enroll = null; st.msg = t("ac_2fa_done"); draw(); paintMfa(); return;
+    }
+    if (kind === "addhold") {
+      const tk = (d.tk || "").trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
+      if (tk) { st.profile.holdings[tk] = Math.max(0, +d.n || 0); changed(); }
+      return;
+    }
+  } catch (err) {
+    st.err = err.message || String(err);
+    if (st.view === "app") { draw(); if (curTab() === "account") paintMfa(); } else draw();
+  } finally { if (btn) btn.disabled = false; }
+});
+
+// live inputs
+app.addEventListener("input", e => {
+  const el = e.target;
+  if (el.dataset.bind) {
+    const k = el.dataset.bind;
+    if (el.type === "checkbox") { setAnswer(k, el.checked); draw(); return; }
+    if (el.tagName === "SELECT") return;
+    setAnswer(k, el.value);
+    const out = $(`[data-out="${k}"]`);
+    if (out) out.textContent = k === "horizon" ? t("years", { n: el.value }) : el.value + "%";
+    if (st.view === "app") { changed(false); if (k === "minOrder") repaintBuy(); }
+    return;
+  }
+  if (el.dataset.fee) { A().fees[el.dataset.fee] = Math.max(0, +el.value || 0); A().broker = A().broker === "custom" ? "custom" : A().broker; if (st.view === "app") { changed(false); repaintBuy(); } return; }
+  if (el.dataset.slide) {
+    const k = el.dataset.slide; P().sleeves[k].w = +el.value; P().edited = true;
+    $(`[data-sv="${k}"]`).textContent = el.value + "%";
+    $("#total").textContent = num(E.rawTotal(P())) + "%";
+    $("#live").innerHTML = liveEdit();
+    changed(false); return;
+  }
+  if (el.dataset.act === "buyamt") { st.buyAmt = Math.max(0, +el.value || 0); repaintBuy(); return; }
+  if (el.dataset.act === "stressamt") { st.stressAmt = Math.max(0, +el.value || 0); clearTimeout(st._sa); st._sa = setTimeout(() => { draw(); const i = $('[data-act="stressamt"]'); if (i) { i.focus(); i.setSelectionRange?.(99, 99); } }, 500); return; }
+  if (el.dataset.hold) { st.profile.holdings[el.dataset.hold] = Math.max(0, +el.value || 0); changed(false); return; }
+});
+function repaintBuy() { const b = $("#buyplan"); if (b) b.innerHTML = buyTable(); }
+
+app.addEventListener("change", e => {
+  const el = e.target;
+  if (el.dataset.bind && el.tagName === "SELECT") { setAnswer(el.dataset.bind, el.value); if (st.view === "app") { if (el.dataset.bind === "currency") st.buyAmt = null; changed(); } else draw(); return; }
+  if (el.dataset.act === "toggle") {
+    const ps = P().sleeves[el.dataset.k]; ps.on = el.checked;
+    if (ps.on && !ps.w) ps.w = el.dataset.k === "crypto" ? 3 : 5;
+    P().edited = true; changed(); return;
+  }
+  if (el.dataset.swap) { P().sleeves[el.dataset.swap].opt = +el.value; P().edited = true; changed(); return; }
+  if (el.dataset.act === "real") { st.real = el.checked; draw(); return; }
+  if (el.dataset.hold) { draw(); return; }
+});
+
+// fill the account tab's 2FA block whenever it is (re)drawn
+new MutationObserver(() => { const c = $("#mfa-card"); if (c && !c.dataset.busy && c.textContent === t("loading")) { c.dataset.busy = "1"; paintMfa(); } }).observe(app, { childList: true });
+
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+boot();
