@@ -2,7 +2,8 @@
 const f1 = x => (x * 100).toFixed(x < 0.1 ? 1 : 0).replace(/\.0$/, "") + "%";
 
 export function donut(items, opt = {}) {
-  const W = 420, H = opt.small ? 220 : 280, cx = W / 2, cy = H / 2, R = opt.small ? 86 : 104, r = R * 0.62;
+  // small = no outside labels, so the box hugs the ring; big = room for labels on both sides
+  const W = opt.small ? 200 : 420, H = opt.small ? 200 : 280, cx = W / 2, cy = H / 2, R = opt.small ? 96 : 104, r = R * 0.62;
   let a0 = -Math.PI / 2, paths = "", labels = [];
   const pt = (a, rad) => [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
   for (const it of items) {

@@ -367,6 +367,8 @@ function nextSteps() {
     <p class="small muted">${t("buy_total")}: <b class="ink">${usd(plan.cost + plan.fee)}</b> · ${t("buy_fee")}: ${usd(plan.fee)}</p>
     <a class="btn small" href="#/buy">${t("ov_next_open")}</a>`;
 }
+const hero = (chart, side) => `<div class="hero"><div class="hero-chart">${chart}</div><div class="hero-side">${side}</div></div>`;
+const myDonut = ps => donut(ps.rows.map(r => ({ label: r.t, sub: sleeveName(r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true });
 function kv(label, value, sub, cls = "") { return `<div class="kpi"><span>${label}</span><b class="${cls}">${value}</b>${sub ? `<em>${sub}</em>` : ""}</div>`; }
 
 const PAGES = {
@@ -377,15 +379,16 @@ const PAGES = {
       intro: t("pi_overview"),
       sections: [
         { id: "mine", title: t("t_holdings"), span: "full", html: ps.value
-          ? `<div class="kpis">${kv(t("hd_value"), money(ps.value))}${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}${kv(t("hd_drift"), pc(adv.drift, 0), t("hd_drift_p"))}</div>
-             ${adv.items.slice(0, 2).map(i => `<p class="small warn">⚠ ${t(i.k, i.v)}</p>`).join("")}<a class="btn small ghost" href="#/holdings">${t("ov_open")}</a>`
-          : `<p class="muted small">${t("ov_add_p")}</p><a class="btn small primary" href="#/holdings">${t("ov_add")}</a>` },
+          ? hero(myDonut(ps), `<div class="kpis two">${kv(t("hd_value"), money(ps.value))}${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}</div>
+             <div class="kpis two">${kv(t("hd_drift"), pc(adv.drift, 0), t("hd_drift_p"))}</div>
+             ${adv.items.slice(0, 2).map(i => `<p class="small warn">⚠ ${t(i.k, i.v)}</p>`).join("")}<a class="btn small ghost" href="#/holdings">${t("ov_open")}</a>`)
+          : hero(donut(slices(), { small: true }), `<p class="muted small">${t("ov_add_p")}</p><a class="btn small primary" href="#/holdings">${t("ov_add")}</a>`) },
         { id: "next", title: t("ov_next"), html: nextSteps() },
         { id: "goal", title: t("ov_goal"), html: kpis(s) },
-        { id: "alloc", title: t("ov_what"), html: `${donut(slices(), { small: true })}<a class="btn small ghost" href="#/portfolio">${t("t_portfolio")}</a>` },
+        ps.value && { id: "alloc", title: t("ov_what"), html: `${donut(slices(), { small: true })}<a class="btn small ghost" href="#/portfolio">${t("t_portfolio")}</a>` },
         { id: "risk", title: t("ov_level"), html: levelBlock(rp) },
         { id: "reality", title: t("rc_title"), cls: realityBad() ? "warn-card" : "", html: realityCard() },
-      ],
+      ].filter(Boolean),
     };
   },
   holdings() {
@@ -400,12 +403,11 @@ const PAGES = {
     return {
       intro: t("pi_holdings"),
       sections: [
-        has && { id: "summary", title: t("hd_summary"), span: "full", html: `<div class="kpis">
+        has && { id: "summary", title: t("hd_summary"), span: "full", html: hero(myDonut(ps), `<div class="kpis two">
           ${kv(t("hd_value"), money(ps.value), a.currency !== "USD" ? usd(ps.value, 0) : "")}${kv(t("hd_invested"), usd(ps.invested, 0))}
-          ${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}${kv(t("hd_fees"), usd(ps.fees, 2))}</div>` },
-        { id: "add", title: t("hd_add_t"), span: has ? "" : "full", html: has ? `<details ${has ? "" : "open"}><summary>${t("hd_add_open")}</summary>${addLotForm()}</details>` : addLotForm() },
+          ${kv(t("hd_pl"), (ps.pl > 0 ? "+" : "") + usd(ps.pl, 0), ps.invested ? pc(ps.pl / ps.invested, 1) : "", ps.pl < 0 ? "dn" : "up")}${kv(t("hd_fees"), usd(ps.fees, 2))}</div>`) },
+        { id: "add", title: t("hd_add_t"), span: "full", html: has ? `<details ${has ? "" : "open"}><summary>${t("hd_add_open")}</summary>${addLotForm()}</details>` : addLotForm() },
         has && { id: "positions", title: t("hd_positions"), html: plRows(ps) + (ps.rows.some(r => r.priceSource === "cost") ? `<p class="hint">* ${t("hd_costprice")}</p>` : "") },
-        has && { id: "alloc", title: t("hd_alloc"), html: donut(ps.rows.map(r => ({ label: r.t, sub: sleeveName(r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true }) },
         has && { id: "vs", title: t("hd_vs"), html: `<p class="muted small">${t("hd_vs_p", { d: pc(adv.drift, 0) })}</p>
           <table class="tbl"><thead><tr><th></th><th class="r">${t("hd_now")}</th><th class="r">${t("hd_target")}</th><th class="r">${t("hd_action")}</th></tr></thead><tbody>${adv.diffs.map(diffRow).join("")}</tbody></table>
           <p class="hint">${t("hd_vs_note")}</p><a class="btn small" href="#/buy">${t("t_buy")}</a>` },
@@ -418,8 +420,7 @@ const PAGES = {
     return {
       intro: t("pi_portfolio"),
       sections: [
-        { id: "alloc", title: t("ov_what"), html: donut(slices(), { small: true }) },
-        { id: "stats", title: t("ov_goal"), html: kpis(stats()) },
+        { id: "alloc", title: t("ov_what"), span: "full", html: hero(donut(slices(), { small: true }), kpis(stats())) },
         { id: "funds", title: t("pf_funds"), span: "full", bare: true, html: `<div class="list">${E.weights(P()).map(x => fundCard(x)).join("")}</div>` },
       ],
     };
@@ -428,10 +429,10 @@ const PAGES = {
     return {
       intro: t("edit_p"),
       sections: [
+        { id: "live", title: t("ed_result"), html: `<div id="live">${liveEdit()}</div>` },
         { id: "sliders", title: t("ed_weights"), html: `<div id="sliders">${MODEL_SLEEVES.map(s => sliderRow(s)).join("")}</div>
           <div class="totalrow"><span>${t("total")}: <b id="total">${num(E.rawTotal(P()))}%</b></span>
           <span class="btnrow"><button class="btn small" data-act="normalize">${t("normalize")}</button><button class="btn small ghost" data-act="resetmodel">${t("reset_model")}</button></span></div>` },
-        { id: "live", title: t("ed_result"), html: `<div id="live">${liveEdit()}</div>` },
       ],
     };
   },
