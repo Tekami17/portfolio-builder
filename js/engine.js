@@ -85,8 +85,8 @@ export function rawTotal(p) {
 }
 
 // ---------- statistics ----------
-function proxyVol(px, market) { return market?.stats?.vol?.[px] ?? ASSUME[px].vol; }
-const sleeveRet = s => s.ret ?? ASSUME[s.proxy].ret;
+function proxyVol(px, market) { return market?.stats?.vol?.[px] ?? ASSUME[px]?.vol ?? 0.15; }
+const sleeveRet = s => s.ret ?? ASSUME[s.proxy]?.ret ?? 0.05;
 const sleeveVol = (s, market) => s.vol ?? proxyVol(s.proxy, market) * (s.beta || 1);
 function proxyCorr(a, b, market) {
   if (a === b) return 1;

@@ -1,5 +1,6 @@
 import { t, getLang, setLang } from "./i18n.js";
-import { SLEEVES, MODEL_SLEEVES, SLEEVE, FUNDS, BROKERS, CURRENCIES, CRYPTO_CAP } from "./data.js";
+import { SLEEVES, MODEL_SLEEVES, SLEEVE, FUNDS, EXTRA, ASSUME, BROKERS, CURRENCIES, CRYPTO_CAP } from "./data.js";
+import { LIB, recalc } from "./library.js";
 import * as E from "./engine.js";
 import * as S from "./store.js";
 import { donut, fan, bars } from "./charts.js";
@@ -14,7 +15,8 @@ const GROUPS = [
   { key: "mine", tabs: ["holdings"], icon: '<circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 4"/>' },
   { key: "plan", tabs: ["portfolio", "edit", "buy"], icon: '<path d="M5 19V9M12 19V5M19 19v-7"/>' },
   { key: "analysis", tabs: ["forecast", "stress", "divers"], icon: '<path d="M4 18l5-6 4 3 7-9"/>' },
-  { key: "more", tabs: ["profile", "funds", "learn", "account"], icon: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>' },
+  { key: "library", tabs: ["lib_etf", "lib_stocks", "lib_ovdp", "lib_bonds", "lib_inzhur"], icon: '<path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="M15.5 5l3.8-1 3 15.4-3.8 1z"/>' },
+  { key: "more", tabs: ["profile", "learn", "account"], icon: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>' },
 ];
 const TABS = GROUPS.flatMap(g => g.tabs);
 const groupOf = tab => GROUPS.find(g => g.tabs.includes(tab));
@@ -39,6 +41,15 @@ const usd = (v, d = 2) => (v < 0 ? "−" : "") + "$" + new Intl.NumberFormat(loc
 const pc = (x, d = 1) => (x * 100).toFixed(d).replace(".", getLang() === "uk" ? "," : ".") + "%";
 const num = (x, d = 0) => new Intl.NumberFormat(locale(), { maximumFractionDigits: d }).format(x);
 const sleeveName = k => t("sleeve_" + k);
+// What a holding actually is (bitcoin is a coin, not an ETF; a Freedom bond is a corporate bond, ...)
+function assetLabel(tk, cls) {
+  if (tk === "CASH") return t("al_cash");
+  if (EXTRA[tk]?.coin) return tk === "BTC" ? t("al_btc") : t("al_coin");
+  if (cls === "stock_us") return t("al_stock");
+  if (cls === "crypto") return FUNDS[tk] || EXTRA[tk] ? t("al_cryptoetf") : t("al_coin");
+  if (cls === "gold" && !FUNDS[tk] && !EXTRA[tk]) return t("al_gold");
+  return sleeveName(cls);
+}
 
 // ---------- persistence ----------
 let saveTimer = null;
@@ -226,7 +237,7 @@ function brokerFields() {
 }
 
 // ---------- app shell ----------
-function curTab() { const h = location.hash.replace("#/", ""); return TABS.includes(h) ? h : "overview"; }
+function curTab() { let h = location.hash.replace("#/", ""); if (h === "funds") h = "lib_etf"; return TABS.includes(h) ? h : "overview"; }
 const navIcon = g => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${g.icon}</svg>`;
 function shell() {
   const tab = curTab(), grp = groupOf(tab);
@@ -341,20 +352,22 @@ function levelBlock(rp) {
 function plRows(ps) {
   const plc = v => v == null ? "—" : `<span class="${v < 0 ? "dn" : "up"}">${v > 0 ? "+" : ""}${usd(v, 0)}</span>`;
   return ps.rows.map(r => `<div class="pos">
-      <div class="pos-h"><div><i class="dot" style="background:${SLEEVE[r.cls]?.color || "#4b5563"}"></i><b>${esc(r.t)}</b> <span class="muted small">${sleeveName(r.cls)}</span>
+      <div class="pos-h"><div><i class="dot" style="background:${SLEEVE[r.cls]?.color || "#4b5563"}"></i><b>${esc(r.t)}</b> <span class="muted small">${assetLabel(r.t, r.cls)}</span>
           <div class="muted small fname">${esc(r.name || "")}</div></div>
         <div class="r"><b>${usd(r.value, 0)}</b>${r.t === "CASH" ? "" : `<div class="small">${plc(r.pl)}${r.plPct != null ? ` <span class="muted">(${pc(r.plPct, 1)})</span>` : ""}</div>`}</div></div>
       <details><summary>${t("details")}</summary>
         <div class="facts"><span>${t("buy_shares")}: ${num(r.qty, 4)}</span>${r.avg != null ? `<span>${t("hd_avg")}: ${usd(r.avg)}</span>` : ""}
           <span>${t("price")}: ${r.price != null ? usd(r.price) : "—"}${r.priceSource === "manual" ? " ✎" : r.priceSource === "cost" ? " *" : ""}</span>
           ${r.fees ? `<span>${t("buy_fee")}: ${usd(r.fees)}</span>` : ""}<span>${t("hd_share")}: ${pc(r.w, 1)}</span></div>
-        ${!E.tickerInfo(r.t).known && r.t !== "CASH" ? `<label class="inline small">${t("hd_manual")} $<input type="number" step="0.01" min="0" class="sm" data-mpx="${esc(r.t)}" value="${st.profile.manualPx[r.t] ?? ""}"></label>` : ""}
+        ${!E.tickerInfo(r.t).known && r.t !== "CASH" ? `<label class="inline small">${t("hd_manual")} $<input type="number" step="0.0001" min="0" class="sm" data-mpx="${esc(r.t)}" value="${st.profile.manualPx[r.t] ?? ""}"></label>
+          <label class="inline small">${t("hd_class")} <select class="sm" data-setcls="${esc(r.t)}">${HOLD_CLASSES.map(k => `<option value="${k}" ${k === r.cls ? "selected" : ""}>${sleeveName(k)}</option>`).join("")}</select></label>` : ""}
         ${r.lots.map(l => `<div class="lot"><span>${l.date || "—"}</span><span>${r.t === "CASH" ? (l.qty < 0 ? t("hd_cash_out", { m: usd(-l.qty), t: esc(l.note || "") }) : t("hd_cash_in", { m: usd(+l.qty) })) : `${num(l.qty, 4)} × ${l.px != null && l.px !== "" ? usd(+l.px) : "?"}`}</span><span>${l.fee ? t("buy_fee").toLowerCase() + " " + usd(+l.fee) : ""}</span><button class="link dn" data-act="dellot" data-v="${l.id}">${t("delete")}</button></div>`).join("")}
       </details></div>`).join("");
 }
 const cashUSD = () => (st.profile.lots || []).filter(l => l.t === "CASH").reduce((s, l) => s + (+l.qty || 0), 0);
+const HOLD_CLASSES = ["us", "exus", "em", "world", "staples", "health", "energy", "tech", "tbills", "bonds", "bond_corp", "ovdp", "reit_ua", "commod", "gold", "crypto", "stock_us", "cash", "other"];
 function addLotForm() {
-  const clsOpts = SLEEVES.map(x => `<option value="${x.key}">${sleeveName(x.key)}</option>`).join("");
+  const clsOpts = HOLD_CLASSES.map(k => `<option value="${k}">${sleeveName(k)}</option>`).join("");
   return `<form data-form="addlot" class="addlot">
       <label>${t("hd_ticker")}<input name="t" list="tickers" required maxlength="15" autocomplete="off" placeholder="VUAA" data-act="tkin"><datalist id="tickers">${E.knownTickers().map(k => `<option value="${k}">`).join("")}</datalist></label>
       <label>${t("buy_shares")}<input name="qty" type="number" step="any" min="0" required></label>
@@ -376,7 +389,7 @@ function nextSteps() {
     <a class="btn small" href="#/buy">${t("ov_next_open")}</a>`;
 }
 const hero = (chart, side) => `<div class="hero"><div class="hero-chart">${chart}</div><div class="hero-side">${side}</div></div>`;
-const myDonut = ps => donut(ps.rows.map(r => ({ label: r.t, sub: sleeveName(r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true });
+const myDonut = ps => donut(ps.rows.map(r => ({ label: r.t, sub: assetLabel(r.t, r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true });
 function kv(label, value, sub, cls = "") { return `<div class="kpi"><span>${label}</span><b class="${cls}">${value}</b>${sub ? `<em>${sub}</em>` : ""}</div>`; }
 
 const PAGES = {
@@ -528,17 +541,45 @@ const PAGES = {
       ],
     };
   },
-  funds() {
+  lib_etf() {
     const m = st.market?.prices || {};
+    const card = tk => {
+      const f = FUNDS[tk] || EXTRA[tk], p = m[tk], y = f.y || tk;
+      const ex = f.ex || (y.endsWith(".L") ? "LSE" : y.endsWith(".DE") ? "XETRA" : "US"), dom = f.dom || (/\.(L|DE)$/.test(y) ? "IE" : "US");
+      return `<div class="card fund"><div class="sc-h"><b>${tk}</b>${f.type ? `<span class="tag">${t("type_" + f.type)}</span>` : ""}</div><div class="small">${esc(f.name)}</div>
+        <div class="facts">${f.ter != null ? `<span>${t("ter")}: ${num(f.ter, 2)}%${t("per_year_short")}</span>` : ""}<span>${t("exchange")}: ${ex}</span><span>${t("dom_" + dom)}</span>
+        ${p ? `<span>${t("price")}: ${p.px} ${p.cur}</span>${p.ret1y ? `<span>${t("ret1y")}: <b class="${p.ret1y < 0 ? "dn" : "up"}">${pc(p.ret1y, 1)}</b></span>` : ""}` : ""}</div></div>`;
+    };
+    const cats = [...MODEL_SLEEVES, SLEEVE.world, SLEEVE.energy, SLEEVE.tech];
     return {
       intro: t("fd_p") + (st.market ? " " + t("prices_as_of", { d: st.market.as_of }) : ""),
-      sections: MODEL_SLEEVES.map(s => ({ id: s.key, title: `<i class="dot" style="background:${s.color}"></i> ${sleeveName(s.key)}`, span: "full", bare: true,
-        html: `<p class="muted small">${t("d_" + s.key)}</p><div class="grid-cards">${[...new Set(s.options.flatMap(o => [o.acc, o.dist]).filter(Boolean))].map(tk => { const f = FUNDS[tk], p = m[tk]; return `<div class="card fund">
-          <div class="sc-h"><b>${tk}</b><span class="tag">${t("type_" + f.type)}</span></div><div class="small">${esc(f.name)}</div>
-          <div class="facts"><span>${t("ter")}: ${num(f.ter, 2)}%${t("per_year_short")}</span><span>${t("exchange")}: ${f.ex}</span><span>${t("dom_" + f.dom)}</span>
-          ${p ? `<span>${t("price")}: ${p.px} ${p.cur}</span>${p.ret1y != null ? `<span>${t("ret1y")}: <b class="${p.ret1y < 0 ? "dn" : "up"}">${pc(p.ret1y, 1)}</b></span>` : ""}` : ""}</div></div>`; }).join("")}</div>` })),
+      sections: cats.map(s => {
+        const tks = [...new Set([...s.options.flatMap(o => [o.acc, o.dist]), ...Object.keys(EXTRA).filter(k => EXTRA[k].cls === s.key && !EXTRA[k].coin)].filter(Boolean))].filter(k => FUNDS[k] || EXTRA[k]);
+        const ret = s.ret ?? ASSUME[s.proxy]?.ret, vol = s.vol ?? ASSUME[s.proxy]?.vol;
+        return { id: s.key, title: `<i class="dot" style="background:${s.color}"></i> ${sleeveName(s.key)}`, span: "full", bare: true,
+          html: `<p class="muted small">${t("d_" + s.key)}</p><p class="small">${t("lib_expect", { r: pc(ret, 0), v: pc(vol * (s.beta || 1), 0) })}</p>
+            ${s.options.some(o => o.noAccNote) ? `<p class="hint">ⓘ ${t("no_acc", { t: "VXUS" })}</p>` : ""}<div class="grid-cards">${tks.map(card).join("")}</div>` };
+      }),
     };
   },
+  lib_stocks() {
+    const m = st.market?.prices || {};
+    const stocks = Object.keys(EXTRA).filter(k => EXTRA[k].cls === "stock_us");
+    return {
+      intro: t("ls_p"),
+      sections: [
+        { id: "when", title: t("ls_when_t"), html: `<p class="small">${t("ls_when")}</p>` },
+        { id: "yield", title: t("ls_yield_t"), cls: "", html: `<table class="tbl promise"><thead><tr><th></th><th class="r">${t("ls_hist")}</th><th class="r">${t("ls_real")}</th></tr></thead><tbody>
+            <tr><td>${t("ls_one")}</td><td class="r">${t("ls_one_h")}</td><td class="r"><b>${t("ls_one_r")}</b></td></tr>
+            <tr><td>${t("ls_index")}</td><td class="r">~10%</td><td class="r"><b>~7%</b></td></tr></tbody></table><p class="hint">${t("ls_note")}</p>` },
+        { id: "list", title: t("ls_list"), span: "full", bare: true, html: `<div class="grid-cards">${stocks.map(tk => { const p = m[tk]; return `<div class="card fund"><div class="sc-h"><b>${tk}</b><span class="tag">${t("al_stock")}</span></div><div class="small">${esc(EXTRA[tk].name)}</div>
+            <div class="facts">${p ? `<span>${t("price")}: $${p.px}</span>${p.ret1y ? `<span>${t("ret1y")}: <b class="${p.ret1y < 0 ? "dn" : "up"}">${pc(p.ret1y, 1)}</b></span>` : ""}` : ""}<span>${t("ls_alt")}: VUAA / SPYM</span></div></div>`; }).join("")}</div>` },
+      ],
+    };
+  },
+  lib_ovdp() { return { intro: t("lo_p"), sections: LIB.ovdp() }; },
+  lib_bonds() { return { intro: t("lb_p"), sections: LIB.bonds() }; },
+  lib_inzhur() { return { intro: t("li_p"), sections: LIB.inzhur() }; },
   learn() {
     return {
       intro: "",
@@ -800,6 +841,7 @@ app.addEventListener("input", e => {
   }
   if (el.dataset.act === "buyamt") { st.buyAmt = Math.max(0, +el.value || 0); repaintBuy(); return; }
   if (el.dataset.act === "stressamt") { st.stressAmt = Math.max(0, +el.value || 0); clearTimeout(st._sa); st._sa = setTimeout(() => { draw(); const i = $('[data-act="stressamt"]'); if (i) { i.focus(); i.setSelectionRange?.(99, 99); } }, 500); return; }
+  if (el.dataset.calc) { recalc(el.closest("[data-calcbox]")); return; }
   if (el.dataset.mpx) { const v = el.value === "" ? null : Math.max(0, +el.value); if (v == null) delete st.profile.manualPx[el.dataset.mpx]; else st.profile.manualPx[el.dataset.mpx] = v; changed(false); return; }
   if (el.dataset.act === "tkin") { const info = E.tickerInfo(el.value.trim().toUpperCase()); const box = $("#clsbox"); if (box) { box.style.display = info.known ? "none" : ""; } return; }
 });
@@ -846,6 +888,7 @@ app.addEventListener("change", e => {
   if (el.dataset.act === "import" && el.files?.[0]) { importFile(el.files[0]); el.value = ""; return; }
   if (el.dataset.act === "real") { st.real = el.checked; draw(); return; }
   if (el.dataset.mpx) { draw(); return; }
+  if (el.dataset.setcls) { for (const l of st.profile.lots) if (l.t === el.dataset.setcls) l.cls = el.value; changed(); return; }
 });
 
 document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.viewmenu[open]")) if (!d.contains(e.target)) d.open = false; });
