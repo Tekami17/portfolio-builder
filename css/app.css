@@ -228,3 +228,4 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; margi
 .pos-h { display: flex; justify-content: space-between; gap: 10px; } .pos-h .r { text-align: right; font-variant-numeric: tabular-nums; } .pos-h .dot { margin-right: 6px; }
 .pos .inline { margin: 8px 0 0; } .pos details { margin-top: 6px; }
 .lot { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 10px; font-size: 13px; padding: 4px 0; color: var(--muted); align-items: center; }
+.filebtn { cursor: pointer; }

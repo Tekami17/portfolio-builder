@@ -545,7 +545,9 @@ const PAGES = {
       intro: "",
       sections: [
         { id: "user", title: t("ac_user"), html: `${st.user ? `<p>${t("ac_email")} <b>${esc(st.user.email)}</b></p>` : `<p>${t("ac_demo")}</p>${S.configured ? `<button class="btn primary" data-act="leave-demo">${t("ac_demo_signup")}</button>` : ""}`}
-          <div class="btnrow"><button class="btn" data-act="redo">${t("ac_redo")}</button><button class="btn ghost" data-act="export">${t("ac_export")}</button></div>
+          <div class="btnrow"><button class="btn" data-act="redo">${t("ac_redo")}</button><button class="btn ghost" data-act="export">${t("ac_export")}</button>
+            <label class="btn ghost filebtn">${t("ac_import")}<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
+          <p class="hint">${t("ac_import_p")}</p>
           ${st.user ? `<div class="btnrow"><button class="btn ghost" data-act="signout">${t("signout")}</button><button class="btn danger" data-act="delete">${t("ac_delete")}</button></div>` : ""}` },
         st.user && { id: "security", title: t("ac_2fa"), html: `<div id="mfa-card">${t("loading")}</div>` },
         st.user && { id: "password", title: t("ac_password"), html: `<form data-form="changepw" class="stack"><label>${t("new_password")}<input type="password" name="password" minlength="8" required autocomplete="new-password"></label><button class="btn">${t("set_password")}</button></form>` },
@@ -786,6 +788,24 @@ app.addEventListener("input", e => {
   if (el.dataset.mpx) { const v = el.value === "" ? null : Math.max(0, +el.value); if (v == null) delete st.profile.manualPx[el.dataset.mpx]; else st.profile.manualPx[el.dataset.mpx] = v; changed(false); return; }
   if (el.dataset.act === "tkin") { const info = E.tickerInfo(el.value.trim().toUpperCase()); const box = $("#clsbox"); if (box) { box.style.display = info.known ? "none" : ""; } return; }
 });
+// Import purchases from a JSON file: {lots:[{t, qty, px, fee, date, cls}], manualPx:{T: usd}} or a full exported profile.
+async function importFile(file) {
+  st.err = null; st.msg = null;
+  try {
+    const d = JSON.parse(await file.text());
+    const lots = Array.isArray(d.lots) ? d.lots : [];
+    const clean = lots.map(l => ({
+      id: lotId(), t: String(l.t || "").toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 20), qty: +l.qty,
+      px: l.px == null || l.px === "" ? null : +l.px, fee: l.fee == null || l.fee === "" ? null : +l.fee,
+      date: typeof l.date === "string" ? l.date.slice(0, 10) : null, cls: SLEEVE[l.cls] ? l.cls : undefined,
+    })).filter(l => l.t && l.qty > 0 && Number.isFinite(l.qty));
+    if (!clean.length) throw new Error(t("imp_empty"));
+    const replace = st.profile.lots.length ? confirm(t("imp_replace_q", { n: st.profile.lots.length })) : true;
+    st.profile.lots = replace ? clean : [...st.profile.lots, ...clean];
+    for (const [k, v] of Object.entries(d.manualPx || {})) if (+v > 0) st.profile.manualPx[String(k).toUpperCase()] = +v;
+    st.msg = t("imp_done", { n: clean.length }); location.hash = "#/holdings"; changed();
+  } catch (e) { st.err = t("imp_fail") + " " + (e.message || ""); draw(); }
+}
 function repaintBuy() { const b = $("#buyplan"); if (b) b.innerHTML = buyTable(); }
 
 app.addEventListener("change", e => {
@@ -808,6 +828,7 @@ app.addEventListener("change", e => {
     P().edited = true; changed(); return;
   }
   if (el.dataset.swap) { P().sleeves[el.dataset.swap].opt = +el.value; P().edited = true; changed(); return; }
+  if (el.dataset.act === "import" && el.files?.[0]) { importFile(el.files[0]); el.value = ""; return; }
   if (el.dataset.act === "real") { st.real = el.checked; draw(); return; }
   if (el.dataset.mpx) { draw(); return; }
 });

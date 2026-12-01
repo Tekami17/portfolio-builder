@@ -191,6 +191,8 @@ export const EXTRA = {
   BTC:   { y: "BTC-USD", cls: "crypto", name: "Bitcoin" },
   ETH:   { y: "ETH-USD", cls: "crypto", name: "Ethereum" },
   ETHA:  { y: "ETHA", cls: "crypto", name: "iShares Ethereum Trust ETF" },
+  TON:   { y: "TON11419-USD", cls: "crypto", name: "Toncoin" },
+  SOL:   { y: "SOL-USD", cls: "crypto", name: "Solana" },
   AAPL:  { y: "AAPL", cls: "stock_us", name: "Apple" },
   MSFT:  { y: "MSFT", cls: "stock_us", name: "Microsoft" },
   NVDA:  { y: "NVDA", cls: "stock_us", name: "NVIDIA" },
