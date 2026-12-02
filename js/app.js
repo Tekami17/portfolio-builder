@@ -250,7 +250,7 @@ function shell() {
       <p class="fine">${t("disclaimer_short")} <a href="#/learn">${t("ln_disc")}</a></p></main></div>
     <nav class="bottom">${GROUPS.map(g => `<a href="#/${g === grp ? tab : g.tabs[0]}" class="${g === grp ? "on" : ""}">${navIcon(g)}<span>${t("gs_" + g.key)}</span></a>`).join("")}</nav>`;
 }
-function afterShell() { const tab = curTab(); if (st.lastTab !== tab) { st.lastTab = tab; window.scrollTo(0, 0); } }
+function afterShell() { const tab = curTab(); if (st.lastTab !== tab) { st.lastTab = tab; window.scrollTo(0, 0); } if ($('form[data-form="trade"]')) tradeAuto(st.tprefill ? "t" : null); }
 
 // A page = header (title, one-line intro, "View" menu) + optional sub-tabs + sections the person can hide.
 const hiddenOf = tab => st.profile.view?.hidden?.[tab] || [];
@@ -262,12 +262,12 @@ function page(tab) {
       ${secs.filter(x => x.title).map(x => `<label class="check"><input type="checkbox" data-sec="${tab}:${x.id}" ${hid.includes(x.id) ? "" : "checked"}> ${x.title}</label>`).join("")}
       ${hid.length ? `<button class="link" data-act="showall" data-v="${tab}">${t("view_all")}</button>` : ""}</div></details>` : "";
   const shown = secs.filter(x => !hid.includes(x.id));
-  return `<div class="phead"><div><h1>${t("t_" + tab)}</h1>${pg.intro ? `<p class="muted">${pg.intro}</p>` : ""}</div>${menu}</div>
+  return `<div class="phead"><div><h1>${t("t_" + tab)} ${info(pg.intro)}</h1></div>${menu}</div>
     ${grp.tabs.length > 1 ? `<div class="subtabs">${grp.tabs.map(x => `<a href="#/${x}" class="${x === tab ? "on" : ""}">${t("t_" + x)}</a>`).join("")}</div>` : ""}
     ${pg.head || ""}
     <div class="grid">${shown.map(x => x.bare
       ? `<section class="bare ${x.span || ""}" data-id="${x.id}">${x.title ? `<h3 class="sect">${x.title}</h3>` : ""}${x.html}</section>`
-      : `<section class="card ${x.span || ""} ${x.cls || ""}" data-id="${x.id}">${x.title ? `<h3>${x.title}</h3>` : ""}${x.html}</section>`).join("")}</div>
+      : `<section class="card ${x.span || ""} ${x.cls || ""}" data-id="${x.id}">${x.title ? `<h3>${x.title} ${info(x.info)}</h3>` : ""}${x.html}</section>`).join("")}</div>
     ${!shown.length ? `<div class="card"><p class="muted">${t("view_empty")}</p><button class="btn small" data-act="showall" data-v="${tab}">${t("view_all")}</button></div>` : ""}`;
 }
 
@@ -349,35 +349,77 @@ function realityCard() {
 function levelBlock(rp) {
   return `<div class="level"><b>${rp.level}</b><div><div class="lname">${levelName(rp.level)}</div><div class="muted small">${t("level")} ${t("level_n", { n: rp.level })}</div></div></div>${levelBar(rp.level)}`;
 }
-function plRows(ps) {
-  const plc = v => v == null ? "—" : `<span class="${v < 0 ? "dn" : "up"}">${v > 0 ? "+" : ""}${usd(v, 0)}</span>`;
-  return ps.rows.map(r => `<div class="pos">
-      <div class="pos-h"><div><i class="dot" style="background:${SLEEVE[r.cls]?.color || "#4b5563"}"></i><b>${esc(r.t)}</b> <span class="muted small">${assetLabel(r.t, r.cls)}</span>
-          <div class="muted small fname">${esc(r.name || "")}</div></div>
-        <div class="r"><b>${usd(r.value, 0)}</b>${r.t === "CASH" ? "" : `<div class="small">${plc(r.pl)}${r.plPct != null ? ` <span class="muted">(${pc(r.plPct, 1)})</span>` : ""}</div>`}</div></div>
-      <details><summary>${t("details")}</summary>
-        <div class="facts"><span>${t("buy_shares")}: ${num(r.qty, 4)}</span>${r.avg != null ? `<span>${t("hd_avg")}: ${usd(r.avg)}</span>` : ""}
-          <span>${t("price")}: ${r.price != null ? usd(r.price) : "—"}${r.priceSource === "manual" ? " ✎" : r.priceSource === "cost" ? " *" : ""}</span>
-          ${r.fees ? `<span>${t("buy_fee")}: ${usd(r.fees)}</span>` : ""}<span>${t("hd_share")}: ${pc(r.w, 1)}</span></div>
-        ${!E.tickerInfo(r.t).known && r.t !== "CASH" ? `<label class="inline small">${t("hd_manual")} $<input type="number" step="0.0001" min="0" class="sm" data-mpx="${esc(r.t)}" value="${st.profile.manualPx[r.t] ?? ""}"></label>
-          <label class="inline small">${t("hd_class")} <select class="sm" data-setcls="${esc(r.t)}">${HOLD_CLASSES.map(k => `<option value="${k}" ${k === r.cls ? "selected" : ""}>${sleeveName(k)}</option>`).join("")}</select></label>` : ""}
-        ${r.lots.map(l => `<div class="lot"><span>${l.date || "—"}</span><span>${r.t === "CASH" ? (l.qty < 0 ? t("hd_cash_out", { m: usd(-l.qty), t: esc(l.note || "") }) : t("hd_cash_in", { m: usd(+l.qty) })) : `${num(l.qty, 4)} × ${l.px != null && l.px !== "" ? usd(+l.px) : "?"}`}</span><span>${l.fee ? t("buy_fee").toLowerCase() + " " + usd(+l.fee) : ""}</span><button class="link dn" data-act="dellot" data-v="${l.id}">${t("delete")}</button></div>`).join("")}
-      </details></div>`).join("");
-}
+// Small "i" icon: the explanation shows on hover (computer) or tap (phone) instead of taking space on the page.
+const info = text => text ? `<span class="info" tabindex="0" role="note" aria-label="${esc(text)}" data-tip="${esc(text)}">i</span>` : "";
 const cashUSD = () => (st.profile.lots || []).filter(l => l.t === "CASH").reduce((s, l) => s + (+l.qty || 0), 0);
 const HOLD_CLASSES = ["us", "exus", "em", "world", "staples", "health", "energy", "tech", "tbills", "bonds", "bond_corp", "ovdp", "reit_ua", "commod", "gold", "crypto", "stock_us", "cash", "other"];
-function addLotForm() {
-  const clsOpts = HOLD_CLASSES.map(k => `<option value="${k}">${sleeveName(k)}</option>`).join("");
-  return `<form data-form="addlot" class="addlot">
-      <label>${t("hd_ticker")}<input name="t" list="tickers" required maxlength="15" autocomplete="off" placeholder="VUAA" data-act="tkin"><datalist id="tickers">${E.knownTickers().map(k => `<option value="${k}">`).join("")}</datalist></label>
-      <label>${t("buy_shares")}<input name="qty" type="number" step="any" min="0" required></label>
-      <label>${t("hd_buyprice")}<input name="px" type="number" step="any" min="0" placeholder="${t("optional")}"></label>
-      <label>${t("hd_fee")}<input name="fee" type="number" step="any" min="0" placeholder="${t("optional")}"></label>
-      <label>${t("hd_date")}<input name="date" type="date"></label>
-      <label id="clsbox">${t("hd_class")}<select name="cls">${clsOpts}</select></label>
-      <button class="btn primary">${t("add")}</button>
-      <label class="check fromcash"><input type="checkbox" name="fromcash" ${cashUSD() > 0 ? "checked" : ""}> ${t("hd_fromcash", { c: usd(cashUSD(), 2) })}</label>
-    </form><p class="hint">${t("hd_form_p")}</p><p class="hint">${t("hd_fromcash_p")}</p>`;
+const plCell = (v, p) => v == null ? `<span class="muted">—</span>` : `<span class="${v < 0 ? "dn" : "up"}">${v > 0 ? "+" : ""}${usd(v, 0)}</span>${p != null ? `<div class="muted small">${v > 0 ? "+" : ""}${pc(p, 1)}</div>` : ""}`;
+function posTable(ps) {
+  return `<div class="tblwrap"><table class="tbl pos-t"><thead><tr><th>${t("hd_asset")}</th><th class="r">${t("buy_shares")}</th><th class="r hm">${t("hd_avg")}</th><th class="r hm">${t("price")}</th><th class="r">${t("hd_value")}</th><th class="r">${t("hd_result")}</th><th class="r hm">${t("hd_share")}</th><th></th></tr></thead><tbody>
+    ${ps.rows.map(r => {
+      const unknown = !E.tickerInfo(r.t).known && r.t !== "CASH";
+      return `<tr><td><div class="tk"><i class="dot" style="background:${SLEEVE[r.cls]?.color || "#4b5563"}"></i><b>${esc(r.t)}</b></div><div class="muted small">${assetLabel(r.t, r.cls)}</div>
+          ${unknown ? `<details class="mini"><summary>✎</summary><label class="small">${t("hd_manual")} $<input type="number" step="0.0001" min="0" class="sm" data-mpx="${esc(r.t)}" value="${st.profile.manualPx[r.t] ?? ""}"></label>
+            <label class="small">${t("hd_class")}<select class="sm" data-setcls="${esc(r.t)}">${HOLD_CLASSES.map(k => `<option value="${k}" ${k === r.cls ? "selected" : ""}>${sleeveName(k)}</option>`).join("")}</select></label></details>` : ""}</td>
+        <td class="r">${r.t === "CASH" ? "" : num(r.qty, 4)}</td>
+        <td class="r hm">${r.avg != null ? usd(r.avg) : "—"}</td>
+        <td class="r hm">${r.t === "CASH" ? "" : (r.price != null ? usd(r.price) : "—") + (r.priceSource === "manual" ? " ✎" : r.priceSource === "cost" ? " *" : "")}</td>
+        <td class="r"><b>${usd(r.value, 0)}</b></td>
+        <td class="r">${r.t === "CASH" ? "" : plCell(r.pl, r.plPct)}</td>
+        <td class="r hm">${pc(r.w, 1)}</td>
+        <td class="r nowrap">${r.t === "CASH" ? `<button class="ib" data-act="tquick" data-m="deposit" title="${t("tm_deposit")}">+</button><button class="ib" data-act="tquick" data-m="withdraw" title="${t("tm_withdraw")}">−</button>`
+          : `<button class="ib" data-act="tquick" data-m="buy" data-v="${esc(r.t)}" title="${t("tm_buy")}">+</button><button class="ib" data-act="tquick" data-m="sell" data-v="${esc(r.t)}" title="${t("tm_sell")}">−</button>`}</td></tr>`;
+    }).join("")}</tbody></table></div>${ps.rows.some(r => r.priceSource === "cost") ? `<p class="hint">* ${t("hd_costprice")}</p>` : ""}`;
+}
+function lotKind(l) {
+  if (l.t === "CASH") return l.note ? (l.qty < 0 ? t("tk_paid", { t: l.note }) : t("tk_sold", { t: l.note })) : (l.qty < 0 ? t("tm_withdraw") : t("tm_deposit"));
+  return l.qty < 0 ? t("tm_sell") : t("tm_buy");
+}
+function historyTable() {
+  const lots = [...(st.profile.lots || [])].sort((a, b) => (b.date || "") < (a.date || "") ? -1 : (b.date || "") > (a.date || "") ? 1 : 0);
+  return `<div class="tblwrap"><table class="tbl hist"><thead><tr><th>${t("hd_date")}</th><th>${t("hd_op")}</th><th>${t("hd_asset")}</th><th class="r hm">${t("buy_shares")}</th><th class="r hm">${t("price")}</th><th class="r hm">${t("buy_fee")}</th><th class="r">${t("hd_sum")}</th><th></th></tr></thead><tbody>
+    ${lots.map(l => { const cash = l.t === "CASH", px = cash ? 1 : l.px; const sum = px == null || px === "" ? null : Math.abs(l.qty * px) + (cash ? 0 : (l.qty < 0 ? -(+l.fee || 0) : (+l.fee || 0)));
+      return `<tr class="${cash && l.note ? "dim" : ""}"><td class="nowrap">${l.date || "—"}</td><td>${lotKind(l)}</td><td>${cash ? t("al_cash") : `<b>${esc(l.t)}</b>`}</td>
+        <td class="r hm">${cash ? "" : num(Math.abs(l.qty), 4)}</td><td class="r hm">${cash ? "" : (px != null && px !== "" ? usd(+px) : "?")}</td><td class="r hm">${l.fee ? usd(+l.fee) : ""}</td>
+        <td class="r">${sum != null ? usd(sum) : "—"}</td><td class="r"><button class="ib dn" data-act="dellot" data-v="${l.id}" title="${t("delete")}">✕</button></td></tr>`; }).join("")}</tbody></table></div>`;
+}
+const TMODES = ["buy", "sell", "deposit", "withdraw"];
+function tradeForm() {
+  const m = st.tmode || "buy", cashMode = m === "deposit" || m === "withdraw", c = cashUSD();
+  const names = E.knownTickers().map(k => `<option value="${k}">${esc(E.tickerInfo(k).name || "")}</option>`).join("");
+  const held = pos().rows.filter(r => r.t !== "CASH").map(r => `<option value="${r.t}">${esc(r.name || "")}</option>`).join("");
+  return `<div class="seg tmodes">${TMODES.map(x => `<button type="button" class="${x === m ? "on" : ""}" data-act="tmode" data-v="${x}">${t("tm_" + x)}</button>`).join("")}</div>
+    <form data-form="trade" class="trade" autocomplete="off">
+      ${cashMode ? `<label>${t("hd_amount")}<input name="qty" type="number" step="any" min="0" required autofocus data-tf="qty"></label>`
+      : `<label>${t("hd_ticker")}<input name="t" list="tk-list" required maxlength="15" placeholder="VUAA" data-tf="t" value="${esc(st.tprefill || "")}"><datalist id="tk-list">${m === "sell" ? held : names}</datalist></label>
+         <label>${t("buy_shares")}<input name="qty" type="number" step="any" min="0" required data-tf="qty"></label>
+         <label>${t("hd_px")}<input name="px" type="number" step="any" min="0" data-tf="px"></label>
+         <label>${t("hd_fee")}<input name="fee" type="number" step="any" min="0" data-tf="fee" placeholder="0"></label>`}
+      <label>${t("hd_date")}<input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+      ${m === "buy" ? `<label id="clsbox" style="display:none">${t("hd_class")}<select name="cls">${HOLD_CLASSES.map(k => `<option value="${k}">${sleeveName(k)}</option>`).join("")}</select></label>` : ""}
+      ${m === "buy" ? `<label class="check cashbox"><input type="checkbox" name="cash" ${c > 0 ? "checked" : ""}> ${t("hd_fromcash", { c: usd(c, 2) })} ${info(t("hd_fromcash_p"))}</label>`
+        : m === "sell" ? `<label class="check cashbox"><input type="checkbox" name="cash" checked> ${t("hd_tocash")} ${info(t("hd_tocash_p"))}</label>` : ""}
+      <div class="tsum"><span id="tradetotal" class="muted"></span><button class="btn primary">${t("tm_do_" + m)}</button></div>
+    </form>`;
+}
+// fill price and fee as the person types; fields they typed themselves are left alone
+function tradeAuto(changedField) {
+  const f = $('form[data-form="trade"]'); if (!f) return;
+  const m = st.tmode || "buy", get = n => f.elements[n];
+  const tk = get("t") ? get("t").value.trim().toUpperCase() : "CASH";
+  if (get("t")) {
+    const info2 = E.tickerInfo(tk), box = $("#clsbox");
+    if (box) box.style.display = !tk || info2.known ? "none" : "";
+    if (changedField === "t") { const px = prices()[tk] ?? st.profile.manualPx[tk]; if (px != null && !get("px").dataset.touched) get("px").value = +px.toFixed(4); }
+  }
+  const qty = +get("qty")?.value || 0, px = get("px") ? +get("px").value || 0 : 1;
+  if (get("fee") && !get("fee").dataset.touched) {
+    const coin = EXTRA[tk]?.coin || tk === "CASH";
+    get("fee").value = qty && px && !coin ? E.orderFee(qty * px, qty, A().fees).toFixed(2) : "";
+  }
+  const fee = get("fee") ? +get("fee").value || 0 : 0, gross = qty * px;
+  const tot = $("#tradetotal");
+  if (tot) tot.textContent = gross ? (m === "sell" ? t("tt_get", { m: usd(gross - fee), f: usd(fee) }) : m === "buy" ? t("tt_pay", { m: usd(gross + fee), f: usd(fee) }) : usd(gross)) : "";
 }
 function nextSteps() {
   const a = A(), plan = E.buyPlan(P(), a, toUSD(a.monthly), pos().byClass, prices());
@@ -389,7 +431,7 @@ function nextSteps() {
     <a class="btn small" href="#/buy">${t("ov_next_open")}</a>`;
 }
 const hero = (chart, side) => `<div class="hero"><div class="hero-chart">${chart}</div><div class="hero-side">${side}</div></div>`;
-const myDonut = ps => donut(ps.rows.map(r => ({ label: r.t, sub: assetLabel(r.t, r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true });
+const myDonut = ps => donut(ps.rows.filter(r => r.value > 0).map(r => ({ label: r.t, sub: assetLabel(r.t, r.cls), w: r.w, color: SLEEVE[r.cls]?.color || "#4b5563" })), { small: true });
 function kv(label, value, sub, cls = "") { return `<div class="kpi"><span>${label}</span><b class="${cls}">${value}</b>${sub ? `<em>${sub}</em>` : ""}</div>`; }
 
 const PAGES = {
@@ -426,13 +468,14 @@ const PAGES = {
         has && { id: "summary", title: t("hd_summary"), span: "full", html: hero(myDonut(ps), `<div class="kpis two">
           ${kv(t("hd_value"), money(ps.value), a.currency !== "USD" ? usd(ps.value, 0) : "")}${kv(t("hd_invested"), usd(ps.invested, 0))}
           ${returnKpis(ps)}${kv(t("hd_fees"), usd(ps.fees, 2))}</div>`) },
-        { id: "add", title: t("hd_add_t"), span: "full", html: has ? `<details ${has ? "" : "open"}><summary>${t("hd_add_open")}</summary>${addLotForm()}</details>` : addLotForm() },
-        has && { id: "positions", title: t("hd_positions"), html: plRows(ps) + (ps.rows.some(r => r.priceSource === "cost") ? `<p class="hint">* ${t("hd_costprice")}</p>` : "") },
-        has && { id: "vs", title: t("hd_vs"), html: `<p class="muted small">${t("hd_vs_p", { d: pc(adv.drift, 0) })}</p>
-          <table class="tbl"><thead><tr><th></th><th class="r">${t("hd_now")}</th><th class="r">${t("hd_target")}</th><th class="r">${t("hd_action")}</th></tr></thead><tbody>${adv.diffs.map(diffRow).join("")}</tbody></table>
-          <p class="hint">${t("hd_vs_note")}</p><a class="btn small" href="#/buy">${t("t_buy")}</a>` },
+        { id: "add", title: t("hd_trade_t"), info: t("hd_form_p"), span: "full", html: tradeForm() },
+        has && { id: "positions", title: t("hd_positions"), span: "full", html: posTable(ps) },
+        has && { id: "vs", title: t("hd_vs"), info: t("hd_vs_note"), html: `<p class="muted small">${t("hd_drift")}: <b class="ink">${pc(adv.drift, 0)}</b></p>
+          <div class="tblwrap"><table class="tbl"><thead><tr><th></th><th class="r">${t("hd_now")}</th><th class="r">${t("hd_target")}</th><th class="r">${t("hd_action")}</th></tr></thead><tbody>${adv.diffs.map(diffRow).join("")}</tbody></table></div>
+          <a class="btn small" href="#/buy">${t("t_buy")}</a>` },
         has && { id: "advice", title: t("hd_advice"), html: `${adv.items.length ? adv.items.map(i => `<p class="small warn">⚠ ${t(i.k, i.v)}</p>`).join("") : `<p class="small up">✓ ${t("hd_advice_ok")}</p>`}
-          <p class="small muted">${t("hd_more")}</p><div class="btnrow"><a class="btn small ghost" href="#/stress">${t("t_stress")}</a><a class="btn small ghost" href="#/forecast">${t("t_forecast")}</a><a class="btn small ghost" href="#/divers">${t("t_divers")}</a></div>` },
+          <div class="btnrow"><a class="btn small ghost" href="#/stress">${t("t_stress")}</a><a class="btn small ghost" href="#/forecast">${t("t_forecast")}</a><a class="btn small ghost" href="#/divers">${t("t_divers")}</a></div>` },
+        (st.profile.lots || []).length && { id: "history", title: t("hd_history"), span: "full", html: `<details><summary>${t("hd_history_open", { n: st.profile.lots.length })}</summary>${historyTable()}</details>` },
       ].filter(Boolean),
     };
   },
@@ -727,9 +770,15 @@ app.addEventListener("click", async e => {
       const big = keys.sort((x, y) => P().sleeves[y].w - P().sleeves[x].w)[0]; if (big) P().sleeves[big].w += 100 - sum;
       P().edited = true; changed(); return;
     }
+    if (act === "tmode") { st.tmode = v; st.tprefill = ""; draw(); return; }
+    if (act === "tquick") {
+      st.tmode = b.dataset.m; st.tprefill = v || ""; draw();
+      const f = $('form[data-form="trade"]'); if (f) { f.scrollIntoView({ block: "center", behavior: "smooth" }); tradeAuto("t"); (f.elements.qty)?.focus(); }
+      return;
+    }
     if (act === "showall") { if (st.profile.view?.hidden) delete st.profile.view.hidden[v]; changed(); return; }
     if (act === "basis") { st.basis = v; draw(); return; }
-    if (act === "dellot") { st.profile.lots = st.profile.lots.filter(l => l.id !== v); changed(); return; }
+    if (act === "dellot") { if (!confirm(t("hd_del_q"))) return; st.profile.lots = st.profile.lots.filter(l => l.id !== v); changed(); return; }
     if (act === "resetmodel") { rebuild(); changed(); return; }
     if (act === "record") {
       const plan = E.buyPlan(P(), A(), toUSD(st.buyAmt), pos().byClass, prices());
@@ -797,20 +846,31 @@ app.addEventListener("submit", async e => {
       try { await S.verifyTotp(st.enroll.id, d.code.trim()); } catch { throw new Error(t("bad_code")); }
       st.enroll = null; st.msg = t("ac_2fa_done"); draw(); paintMfa(); return;
     }
-    if (kind === "addlot") {
-      const tk = (d.t || "").trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
-      const qty = +d.qty;
-      if (!tk || !(qty > 0)) return;
-      const info = E.tickerInfo(tk);
-      const lot = { id: lotId(), t: tk, qty, px: d.px === "" ? null : +d.px, fee: d.fee === "" ? null : +d.fee, date: d.date || null, cls: info.cls ? undefined : d.cls };
-      st.profile.lots.push(lot);
-      // paid with cash already in the portfolio: take the cost (with fee) out of CASH, so "invested" stays the same
-      if (d.fromcash && tk !== "CASH" && lot.px != null) {
-        const spent = +(qty * lot.px + (lot.fee || 0)).toFixed(2);
-        st.profile.lots.push({ id: lotId(), t: "CASH", qty: -spent, px: 1, fee: null, date: lot.date, note: tk });
-        if (cashUSD() < -0.005) st.msg = t("hd_cash_neg"); else st.msg = t("hd_added_cash", { t: tk, m: usd(spent) });
-      } else st.msg = t("hd_added", { t: tk });
-      changed(); return;
+    if (kind === "trade") {
+      const m = st.tmode || "buy", date = d.date || new Date().toISOString().slice(0, 10), qty = +d.qty;
+      if (!(qty > 0)) return;
+      if (m === "deposit" || m === "withdraw") {
+        st.profile.lots.push({ id: lotId(), t: "CASH", qty: m === "deposit" ? qty : -qty, px: 1, fee: null, date });
+        st.msg = t(m === "deposit" ? "tm_done_deposit" : "tm_done_withdraw", { m: usd(qty) });
+      } else {
+        const tk = (d.t || "").trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
+        const px = d.px === "" ? null : +d.px, fee = d.fee === "" ? null : +d.fee;
+        if (!tk) return;
+        if (m === "sell") {
+          const held = pos().rows.find(r => r.t === tk)?.qty || 0;
+          if (qty > held + 1e-9) throw new Error(t("tm_too_much", { t: tk, n: num(held, 4) }));
+          if (px == null) throw new Error(t("tm_need_px"));
+          st.profile.lots.push({ id: lotId(), t: tk, qty: -qty, px, fee, date });
+          if (d.cash) st.profile.lots.push({ id: lotId(), t: "CASH", qty: +(qty * px - (fee || 0)).toFixed(2), px: 1, fee: null, date, note: tk });
+          st.msg = t("tm_done_sell", { t: tk });
+        } else {
+          const info2 = E.tickerInfo(tk);
+          st.profile.lots.push({ id: lotId(), t: tk, qty, px, fee, date, cls: info2.cls ? undefined : d.cls });
+          if (d.cash && px != null) st.profile.lots.push({ id: lotId(), t: "CASH", qty: -(+(qty * px + (fee || 0)).toFixed(2)), px: 1, fee: null, date, note: tk });
+          st.msg = cashUSD() < -0.005 ? t("hd_cash_neg") : t("hd_added", { t: tk });
+        }
+      }
+      st.tprefill = ""; changed(); return;
     }
   } catch (err) {
     st.err = err.message || String(err);
@@ -843,6 +903,7 @@ app.addEventListener("input", e => {
   if (el.dataset.act === "stressamt") { st.stressAmt = Math.max(0, +el.value || 0); clearTimeout(st._sa); st._sa = setTimeout(() => { draw(); const i = $('[data-act="stressamt"]'); if (i) { i.focus(); i.setSelectionRange?.(99, 99); } }, 500); return; }
   if (el.dataset.calc) { recalc(el.closest("[data-calcbox]")); return; }
   if (el.dataset.mpx) { const v = el.value === "" ? null : Math.max(0, +el.value); if (v == null) delete st.profile.manualPx[el.dataset.mpx]; else st.profile.manualPx[el.dataset.mpx] = v; changed(false); return; }
+  if (el.dataset.tf) { if (el.dataset.tf === "px" || el.dataset.tf === "fee") el.dataset.touched = "1"; tradeAuto(el.dataset.tf); return; }
   if (el.dataset.act === "tkin") { const info = E.tickerInfo(el.value.trim().toUpperCase()); const box = $("#clsbox"); if (box) { box.style.display = info.known ? "none" : ""; } return; }
 });
 // Import purchases from a JSON file: {lots:[{t, qty, px, fee, date, cls}], manualPx:{T: usd}} or a full exported profile.

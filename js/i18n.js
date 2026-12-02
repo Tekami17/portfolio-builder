@@ -1,5 +1,14 @@
 // Interface texts: Ukrainian (default) and English.
 const uk = {
+  hd_asset: "Актив", hd_result: "Результат", hd_op: "Операція", hd_sum: "Сума", hd_amount: "Сума, $", hd_px: "Ціна за 1 шт., $",
+  hd_trade_t: "Нова операція", hd_history: "Історія операцій", hd_history_open: "Показати всі операції ({n})", hd_del_q: "Видалити цю операцію?",
+  tm_buy: "Купівля", tm_sell: "Продаж", tm_deposit: "Внесення", tm_withdraw: "Виведення",
+  tm_do_buy: "Записати купівлю", tm_do_sell: "Записати продаж", tm_do_deposit: "Внести", tm_do_withdraw: "Вивести",
+  tk_paid: "оплата {t}", tk_sold: "з продажу {t}",
+  hd_tocash: "Гроші залишились у портфелі (готівка)", hd_tocash_p: "Без позначки вважається, що ви вивели гроші з портфеля: «Вкладено» зменшиться на суму продажу.",
+  tt_pay: "До сплати {m} (з них комісія {f})", tt_get: "Отримаєте {m} (комісія {f})",
+  tm_done_sell: "Продаж {t} записано.", tm_done_deposit: "Внесено {m}.", tm_done_withdraw: "Виведено {m}.",
+  tm_too_much: "У вас лише {n} шт. {t}.", tm_need_px: "Вкажіть ціну продажу.",
   g_library: "Бібліотека", gs_library: "Бібліотека",
   t_lib_etf: "ETF", t_lib_stocks: "Акції", t_lib_ovdp: "ОВДП", t_lib_bonds: "Корп. облігації", t_lib_inzhur: "Інжур",
   al_cash: "Готівка", al_btc: "Біткоїн", al_coin: "Криптовалюта", al_stock: "Акція", al_cryptoetf: "Біткоїн-ETF", al_gold: "Золото",
@@ -215,10 +224,10 @@ const uk = {
   // holdings
   hd_p: "Внесіть, що у вас уже є: тикер, кількість, ціну покупки й комісію (не обов'язково). Кожна покупка — окремий рядок. Тоді прогноз, стрес-тест, диверсифікація й план покупок рахуються для вашого реального портфеля.",
   hd_ticker: "Тикер", hd_buyprice: "Ціна покупки за 1 шт., $", hd_fee: "Комісія, $", hd_date: "Дата", hd_class: "Клас активу", optional: "необов'язково",
-  hd_form_p: "Для готівки введіть тикер CASH і суму в доларах як кількість. Клас активу потрібен лише для тикерів, яких немає в нашому списку; ціну для них можна ввести вручну.",
+  hd_form_p: "Ціна підставляється з денного знімка, комісія — за тарифом вашого брокера (можна змінити). Для тикерів не з нашого списку виберіть клас активу.",
   hd_twr: "Дохідність", hd_twr_p: "без впливу нових внесків (TWR)", hd_on_invested: "{p} від вкладеного",
   hd_added: "{t} додано.", hd_added_cash: "{t} додано; з готівки списано {m}.",
-  hd_fromcash: "Оплачено готівкою з портфеля (є {c})",
+  hd_fromcash: "Оплатити готівкою з портфеля (є {c})",
   hd_fromcash_p: "Позначте, якщо купували за гроші, що вже лежали на рахунку: тоді «Вкладено» не зміниться, а готівка зменшиться. Без позначки покупка рахується як нові гроші.",
   hd_cash_neg: "Увага: готівки в портфелі стало менше нуля — перевірте суму CASH.",
   hd_cash_in: "внесено {m}", hd_cash_out: "списано {m} на {t}", hd_invested: "Вкладено (усього)", hd_pl: "Прибуток / збиток", hd_fees: "Сплачено комісій", hd_positions: "Позиції",
@@ -279,6 +288,15 @@ const uk = {
 };
 
 const en = {
+  hd_asset: "Asset", hd_result: "Result", hd_op: "Operation", hd_sum: "Amount", hd_amount: "Amount, $", hd_px: "Price per share, $",
+  hd_trade_t: "New operation", hd_history: "History", hd_history_open: "Show all operations ({n})", hd_del_q: "Delete this operation?",
+  tm_buy: "Buy", tm_sell: "Sell", tm_deposit: "Deposit", tm_withdraw: "Withdraw",
+  tm_do_buy: "Record purchase", tm_do_sell: "Record sale", tm_do_deposit: "Deposit", tm_do_withdraw: "Withdraw",
+  tk_paid: "paid for {t}", tk_sold: "from selling {t}",
+  hd_tocash: "Money stays in the portfolio (cash)", hd_tocash_p: "Unticked means you took the money out: “Invested” goes down by the sale amount.",
+  tt_pay: "To pay {m} (fee {f})", tt_get: "You get {m} (fee {f})",
+  tm_done_sell: "Sale of {t} recorded.", tm_done_deposit: "Deposited {m}.", tm_done_withdraw: "Withdrew {m}.",
+  tm_too_much: "You only hold {n} of {t}.", tm_need_px: "Enter the sale price.",
   g_library: "Library", gs_library: "Library",
   t_lib_etf: "ETF", t_lib_stocks: "Stocks", t_lib_ovdp: "OVDP", t_lib_bonds: "Corp. bonds", t_lib_inzhur: "Inzhur",
   al_cash: "Cash", al_btc: "Bitcoin", al_coin: "Cryptocurrency", al_stock: "Stock", al_cryptoetf: "Bitcoin ETF", al_gold: "Gold",
@@ -480,7 +498,7 @@ const en = {
 
   hd_p: "Enter what you already own: ticker, quantity, purchase price and fee (optional). Each purchase is a separate line. Then the forecast, stress test, diversification and buying plan work on your real portfolio.",
   hd_ticker: "Ticker", hd_buyprice: "Purchase price per share, $", hd_fee: "Fee, $", hd_date: "Date", hd_class: "Asset class", optional: "optional",
-  hd_form_p: "For cash, use ticker CASH with the dollar amount as quantity. Asset class is needed only for tickers not in our list; you can enter their price manually.",
+  hd_form_p: "Price comes from the daily snapshot, the fee from your broker tariff (both editable). For tickers not on our list, pick the asset class.",
   hd_twr: "Return", hd_twr_p: "without the effect of new money (TWR)", hd_on_invested: "{p} of invested",
   hd_added: "{t} added.", hd_added_cash: "{t} added; {m} taken from cash.",
   hd_fromcash: "Paid with cash from the portfolio ({c} available)",

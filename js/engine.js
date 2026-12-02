@@ -354,37 +354,45 @@ export function tickerInfo(t) {
 }
 export function knownTickers() { return [...Object.keys(FUNDS), ...Object.keys(EXTRA), "CASH"].sort(); }
 
+// Every lot is a cash flow: qty × price + fee. Buys have qty > 0, sells qty < 0 (their flow is what came out,
+// minus the fee); CASH lots are deposits (+) and withdrawals / spending (−). So
+//   invested = Σ flows of all lots,  value = Σ qty × current price,  result = value − invested.
+// Buying with portfolio cash adds a −CASH lot, selling into cash a +CASH lot: the flows cancel and
+// "invested" stays the same, exactly like moving money inside one account.
 export function positions(lots, prices, manual = {}) {
   const by = {};
   for (const l of lots || []) {
     const t = l.t, info = tickerInfo(t);
-    const r = by[t] ||= { t, cls: info.cls || l.cls || "other", name: info.name, qty: 0, cost: 0, qtyCosted: 0, fees: 0, lots: [] };
+    const r = by[t] ||= { t, cls: info.cls || l.cls || "other", name: info.name, qty: 0, flow: 0, fees: 0, buyQty: 0, buyCost: 0, unknown: false, lots: [] };
     if (!info.cls && l.cls) r.cls = l.cls;
-    r.qty += +l.qty || 0; r.fees += +l.fee || 0; r.lots.push(l);
-    const px = t === "CASH" ? 1 : l.px;
-    if (px != null && px !== "") { r.cost += (+l.qty || 0) * (+px); r.qtyCosted += +l.qty || 0; }
+    const q = +l.qty || 0, px = t === "CASH" ? 1 : (l.px == null || l.px === "" ? null : +l.px);
+    r.qty += q; r.fees += +l.fee || 0; r.lots.push(l);
+    if (px == null) { r.unknown = true; continue; }
+    r.flow += q * px + (+l.fee || 0);
+    if (q > 0) { r.buyQty += q; r.buyCost += q * px; }
   }
-  const rows = Object.values(by).filter(r => r.qty > 0);
-  for (const r of rows) {
-    r.avg = r.qtyCosted ? r.cost / r.qtyCosted : null;
+  const all = Object.values(by);
+  for (const r of all) {
+    if (Math.abs(r.qty) < 1e-9) r.qty = 0;
+    r.avg = r.t !== "CASH" && r.buyQty ? r.buyCost / r.buyQty : null;
     r.price = r.t === "CASH" ? 1 : prices[r.t] ?? manual[r.t] ?? r.avg;
     r.priceSource = r.t === "CASH" || prices[r.t] != null ? "market" : manual[r.t] != null ? "manual" : r.avg != null ? "cost" : null;
     r.value = r.price ? r.qty * r.price : 0;
-    r.costFull = r.qtyCosted === r.qty;
-    // cash is money put in too: it counts in "invested" and its result is simply 0
-    r.pl = r.costFull ? r.value - r.cost - r.fees : null;
-    r.plPct = r.pl != null && r.cost ? r.pl / (r.cost + r.fees) : null;
+    r.costFull = !r.unknown;
+    r.pl = r.costFull ? r.value - r.flow : null;                  // includes gains already taken by selling
+    r.plPct = r.pl != null && r.buyCost ? r.pl / (r.buyCost + r.fees) : null;
+    r.cost = r.flow - r.fees;
   }
+  const rows = all.filter(r => r.qty > 0 || (r.t === "CASH" && r.qty !== 0));   // negative cash still counts in value
   const value = rows.reduce((s, r) => s + r.value, 0);
   for (const r of rows) r.w = value ? r.value / value : 0;
-  // Invested = all money that came in (purchases with their fees + cash). Buying with cash already in the
-  // portfolio moves money from CASH into an asset, so invested, value and return do not change.
-  const costed = rows.filter(r => r.pl != null);
+  const costed = all.filter(r => r.costFull);
+  const invested = costed.reduce((s, r) => s + r.flow, 0);
   return {
-    rows: rows.sort((a, b) => b.value - a.value), value,
-    invested: costed.reduce((s, r) => s + r.cost + r.fees, 0), pl: costed.reduce((s, r) => s + r.pl, 0),
-    plBase: costed.reduce((s, r) => s + r.value, 0), fees: rows.reduce((s, r) => s + r.fees, 0),
-    byClass: rows.reduce((o, r) => (o[r.cls] = (o[r.cls] || 0) + r.value, o), {}),
+    rows: rows.sort((a, b) => b.value - a.value), closed: all.filter(r => r.qty === 0 && r.t !== "CASH"), value,
+    invested, pl: costed.reduce((s, r) => s + r.value, 0) - invested,
+    fees: all.reduce((s, r) => s + r.fees, 0), cash: by.CASH ? by.CASH.qty : 0,
+    byClass: rows.filter(r => r.value > 0).reduce((o, r) => (o[r.cls] = (o[r.cls] || 0) + r.value, o), {}),
   };
 }
 // The real holdings in the same shape as a model portfolio, so every analysis can run on it.
