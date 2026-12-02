@@ -111,6 +111,24 @@ export const SLEEVES = [
     regions: { global: 1 }, currencies: { Crypto: 1 },
     options: [{ acc: null, dist: "IBIT", noPayout: true }, { acc: null, dist: "FBTC", noPayout: true }],
   },
+  {
+    // Ukrainian real-estate fund bought in the Inzhur app; price comes daily from inzhur.reit. Off by default.
+    key: "reit_ua", proxy: "UA", ret: 0.07, vol: 0.15, kind: "real", color: "#8f6a4a",
+    regions: { ukraine: 1 }, currencies: { UAH: 1 },
+    options: [{ acc: null, dist: "INZHUR-REIT" }],
+  },
+  {
+    // Ukrainian government bonds; "OVDP" = the best-yield bond on sale in Inzhur (picked daily). Off by default.
+    key: "ovdp", proxy: "UA", ret: 0.05, vol: 0.10, kind: "bond", color: "#c0a23a",
+    regions: { ukraine: 1 }, currencies: { UAH: 1 },
+    options: [{ acc: null, dist: "OVDP" }],
+  },
+  {
+    // Other Inzhur funds (energy plant, defence-industry loans). Off by default.
+    key: "fund_ua", proxy: "UA", ret: 0.08, vol: 0.20, kind: "real", color: "#5f7d3a",
+    regions: { ukraine: 1 }, currencies: { UAH: 1 },
+    options: [{ acc: null, dist: "INZHUR-ENERGY" }, { acc: null, dist: "INZHUR-MILTECH" }],
+  },
 ];
 // Classes used only for a person's real holdings (not part of the model portfolios).
 SLEEVES.push(
@@ -135,8 +153,6 @@ SLEEVES.push(
     sectors: { tech: 1 }, regions: R_US, currencies: CUR_USD, options: [{ acc: "SXLK", dist: "XLK" }, { acc: "IUIT", dist: "XLK" }],
   },
   { key: "bond_corp", proxy: "AGG", beta: 1.3, ret: 0.07, vol: 0.08, kind: "bond", color: "#2b6f8f", holdingOnly: true, regions: { global: 1 }, currencies: CUR_USD, options: [] },
-  { key: "ovdp", proxy: "UA", ret: 0.05, vol: 0.10, kind: "bond", color: "#c0a23a", holdingOnly: true, regions: { ukraine: 1 }, currencies: { UAH: 1 }, options: [] },
-  { key: "reit_ua", proxy: "UA", ret: 0.07, vol: 0.15, kind: "real", color: "#8f6a4a", holdingOnly: true, regions: { ukraine: 1 }, currencies: { UAH: 1 }, options: [] },
   {
     key: "other", proxy: "SPY", ret: 0.06, vol: 0.25, kind: "equity", color: "#8b6f5c", holdingOnly: true,
     sectors: SP500_SECTORS, regions: { global: 1 }, currencies: { Other: 1 }, options: [],
@@ -172,6 +188,10 @@ export const FUNDS = {
   IGLN: { y: "IGLN.L", ter: 0.12, ex: "LSE", type: "etc", dom: "IE", name: "iShares Physical Gold ETC" },
   GLDM: { y: "GLDM", ter: 0.10, ex: "NYSE", type: "none", dom: "US", name: "SPDR Gold MiniShares" },
   IBIT: { y: "IBIT", ter: 0.25, ex: "NASDAQ", type: "none", dom: "US", name: "iShares Bitcoin Trust ETF" },
+  "INZHUR-ENERGY": { src: "inzhur", ter: 0, ex: "Inzhur", type: "acc", dom: "UA", name: "Inzhur Energy (інвестиційні сертифікати)" },
+  "INZHUR-MILTECH": { src: "inzhur", ter: 0, ex: "Inzhur", type: "dist", dom: "UA", name: "Inzhur MilTech (інвестиційні сертифікати)" },
+  OVDP: { src: "inzhur", ter: 0, ex: "Inzhur", type: "dist", dom: "UA", name: "ОВДП з найвищою дохідністю в Inzhur (до ~2,5 року)" },
+  "INZHUR-REIT": { src: "inzhur", ter: 0, ex: "Inzhur", type: "dist", dom: "UA", name: "Inzhur REIT (інвестиційні сертифікати)" },
   FBTC: { y: "FBTC", ter: 0.25, ex: "NYSE", type: "none", dom: "US", name: "Fidelity Wise Origin Bitcoin Fund" },
 };
 

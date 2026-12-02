@@ -277,6 +277,7 @@ export function stressResult(p, sc) {
 }
 
 // ---------- buy plan ----------
+export const noFee = t => FUNDS[t]?.ex === "Inzhur" || EXTRA[t]?.src === "inzhur";
 export function orderFee(value, shares, fees) {
   if (!value) return 0;
   const f = value * (fees.pct || 0) / 100 + shares * (fees.perShare || 0) + (fees.perOrder || 0);
@@ -288,7 +289,7 @@ export function buyPlan(p, a, amount, held, prices) {
   const ws = weights(p);
   const rows = ws.map(x => {
     const t = fundOf(x.key, p.sleeves[x.key], a.shareClass);
-    return { key: x.key, t, w: x.w, price: prices[t], value: held?.[x.key] || 0 };
+    return { key: x.key, t, w: x.w, price: prices[t], value: held?.[x.key] || 0, fees: noFee(t) ? {} : (a.fees || {}) };
   });
   const outside = Object.entries(held || {}).filter(([k]) => !rows.some(r => r.key === k)).reduce((s, [, v]) => s + v, 0);
   const have = rows.reduce((s, r) => s + r.value, 0) + outside;
@@ -306,16 +307,16 @@ export function buyPlan(p, a, amount, held, prices) {
   for (const r of chosen) {
     const budget = amount * r.gap / gapSum;
     let n = Math.floor(budget / r.price);
-    while (n > 0 && n * r.price + orderFee(n * r.price, n, fees) > budget + 1e-9) n--;
+    while (n > 0 && n * r.price + orderFee(n * r.price, n, r.fees) > budget + 1e-9) n--;
     r.shares = n;
   }
-  const spend = () => rows.reduce((s, r) => s + (r.shares ? r.shares * r.price + orderFee(r.shares * r.price, r.shares, fees) : 0), 0);
+  const spend = () => rows.reduce((s, r) => s + (r.shares ? r.shares * r.price + orderFee(r.shares * r.price, r.shares, r.fees) : 0), 0);
   // spend what is left on single extra shares, biggest remaining gap first
   const topUp = list => {
     for (let guard = 0; guard < 500; guard++) {
       cash = amount - spend();
       const opts = list.filter(r => {
-        const extra = r.price + orderFee((r.shares + 1) * r.price, r.shares + 1, fees) - (r.shares ? orderFee(r.shares * r.price, r.shares, fees) : 0);
+        const extra = r.price + orderFee((r.shares + 1) * r.price, r.shares + 1, r.fees) - (r.shares ? orderFee(r.shares * r.price, r.shares, r.fees) : 0);
         return extra <= cash + 1e-9;
       }).sort((x, y) => (y.gap - y.shares * y.price) - (x.gap - x.shares * x.price));
       if (!opts.length) break;
@@ -329,13 +330,13 @@ export function buyPlan(p, a, amount, held, prices) {
     if (active.length >= maxOrders) break;
     if (active.includes(r)) continue;
     cash = amount - spend();
-    if (r.price + orderFee(r.price, 1, fees) <= cash) { r.shares = 1; active.push(r); }
+    if (r.price + orderFee(r.price, 1, r.fees) <= cash) { r.shares = 1; active.push(r); }
   }
   topUp(active);
   chosen.length = 0; chosen.push(...active);
   for (const r of rows) {
     r.cost = r.shares * (r.price || 0);
-    r.fee = r.shares ? orderFee(r.cost, r.shares, fees) : 0;
+    r.fee = r.shares ? orderFee(r.cost, r.shares, r.fees) : 0;
   }
   const cost = rows.reduce((s, r) => s + r.cost, 0), fee = rows.reduce((s, r) => s + r.fee, 0);
   const tooExpensive = cand.filter(r => r.price > amount).map(r => r.t);
@@ -349,6 +350,7 @@ for (const s of SLEEVES) for (const o of s.options) for (const t of [o.acc, o.di
 export function tickerInfo(t) {
   if (t === "CASH") return { cls: "cash", name: "Cash (USD)", known: true };
   if (FUNDS[t]) return { cls: FUND_CLS[t], name: FUNDS[t].name, known: true };
+  if (/^UA\d{10}$/.test(t)) return { cls: "ovdp", name: "ОВДП " + t, known: true };
   if (EXTRA[t]) return { cls: EXTRA[t].cls, name: EXTRA[t].name, known: true };
   return { cls: null, name: "", known: false };
 }

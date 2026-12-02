@@ -283,7 +283,11 @@ function page(tab) {
 }
 
 // ---------- shared pieces ----------
-const P = () => st.profile.portfolio;
+function P() {   // older saved profiles may miss newer classes: add them switched off
+  const p = st.profile.portfolio;
+  if (p?.sleeves) for (const s of SLEEVES) p.sleeves[s.key] ||= { on: false, w: 0, opt: 0 };
+  return p;
+}
 const stats = (p = P()) => E.stats(p, A().shareClass, st.market);
 const pos = () => E.positions(st.profile.lots, prices(), st.profile.manualPx);
 const hasActual = () => pos().value > 0;
@@ -363,7 +367,7 @@ function levelBlock(rp) {
 // Small "i" icon: the explanation shows on hover (computer) or tap (phone) instead of taking space on the page.
 const info = text => text ? `<span class="info" tabindex="0" role="note" aria-label="${esc(text)}" data-tip="${esc(text)}">i</span>` : "";
 const cashUSD = () => (st.profile.lots || []).filter(l => l.t === "CASH").reduce((s, l) => s + (+l.qty || 0), 0);
-const HOLD_CLASSES = ["us", "exus", "em", "world", "staples", "health", "energy", "tech", "tbills", "bonds", "bond_corp", "ovdp", "reit_ua", "commod", "gold", "crypto", "stock_us", "cash", "other"];
+const HOLD_CLASSES = ["us", "exus", "em", "world", "staples", "health", "energy", "tech", "tbills", "bonds", "bond_corp", "ovdp", "reit_ua", "fund_ua", "commod", "gold", "crypto", "stock_us", "cash", "other"];
 const plCell = (v, p) => v == null ? `<span class="muted">—</span>` : `<span class="${v < 0 ? "dn" : "up"}">${v > 0 ? "+" : ""}${usd(v, 0)}</span>${p != null ? `<div class="muted small">${v > 0 ? "+" : ""}${pc(p, 1)}</div>` : ""}`;
 function posTable(ps) {
   return `<div class="tblwrap"><table class="tbl pos-t"><thead><tr><th>${t("hd_asset")}</th><th class="r">${t("buy_shares")}</th><th class="r hm">${t("hd_avg")}</th><th class="r hm">${t("price")}</th><th class="r">${t("hd_value")}</th><th class="r">${t("hd_result")}</th><th class="r hm">${t("hd_share")}</th><th></th></tr></thead><tbody>
@@ -425,7 +429,7 @@ function tradeAuto(changedField) {
   }
   const qty = +get("qty")?.value || 0, px = get("px") ? +get("px").value || 0 : 1;
   if (get("fee") && !get("fee").dataset.touched) {
-    const coin = EXTRA[tk]?.coin || tk === "CASH";
+    const coin = EXTRA[tk]?.coin || tk === "CASH" || E.noFee(tk);
     get("fee").value = qty && px && !coin ? E.orderFee(qty * px, qty, A().fees).toFixed(2) : "";
   }
   const fee = get("fee") ? +get("fee").value || 0 : 0, gross = qty * px;
@@ -437,7 +441,7 @@ function nextSteps() {
   const bought = plan.rows.filter(r => r.shares);
   if (!bought.length) return `<p class="muted small">${t("buy_noprice")}</p>`;
   return `<p class="muted small">${t("ov_next_p", { m: money(toUSD(a.monthly)) })}</p>
-    <div class="chips">${bought.map(r => `<span class="chip2"><i class="dot" style="background:${SLEEVE[r.key].color}"></i><b>${r.t}</b> × ${r.shares}</span>`).join("")}</div>
+    <div class="chips">${bought.map(r => `<span class="chip2"><i class="dot" style="background:${SLEEVE[r.key].color}"></i><b>${realTicker(r.t)}</b> × ${r.shares}</span>`).join("")}</div>
     <p class="small muted">${t("buy_total")}: <b class="ink">${usd(plan.cost + plan.fee)}</b> · ${t("buy_fee")}: ${usd(plan.fee)}</p>
     <a class="btn small" href="#/buy">${t("ov_next_open")}</a>`;
 }
@@ -631,9 +635,9 @@ const PAGES = {
       ],
     };
   },
-  lib_ovdp() { return { intro: t("lo_p"), sections: LIB.ovdp() }; },
+  lib_ovdp() { return { intro: t("lo_p"), sections: LIB.ovdp(st.market).filter(Boolean) }; },
   lib_bonds() { return { intro: t("lb_p"), sections: LIB.bonds() }; },
-  lib_inzhur() { return { intro: t("li_p"), sections: LIB.inzhur() }; },
+  lib_inzhur() { return { intro: t("li_p"), sections: LIB.inzhur(st.market).filter(Boolean) }; },
   learn() {
     return {
       intro: "",
@@ -698,18 +702,31 @@ function warnBox(p = P()) {
     return `<p class="warn small">⚠ ${t(w.k, v)}</p>`;
   }).join("") : `<p class="up small">✓ ${t("no_warnings")}</p>`}</div>`;
 }
+// Buying prices: market prices, plus Inzhur's buy prices and the best-yield OVDP on sale (from the daily snapshot).
+function ovdpPick() {
+  const now = Date.now(), list = (st.market?.ua?.ovdp || []).filter(b => b.ytm && b.buyUSD);
+  const ok = list.filter(b => { const d = (new Date(b.mat) - now) / 864e5; return d > 90 && d < 920; });
+  return (ok.length ? ok : list).sort((x, y) => y.ytm - x.ytm)[0] || null;
+}
+function buyPrices() {
+  const pr = prices();
+  for (const [tk, f] of Object.entries(st.market?.ua?.funds || {})) if (f.buyUSD) pr[tk] = f.buyUSD;
+  const b = ovdpPick(); if (b) pr.OVDP = b.buyUSD;
+  return pr;
+}
+const realTicker = tk => tk === "OVDP" ? ovdpPick()?.isin || tk : tk;
 function buyTable() {
-  const a = A(), pr = prices();
+  const a = A(), pr = buyPrices();
   const plan = E.buyPlan(P(), a, toUSD(st.buyAmt), pos().byClass, pr);
   const noPrice = plan.rows.some(r => !r.price);
   const bought = plan.rows.filter(r => r.shares);
   return `<div class="buylist">${bought.map(r => `<div class="buyrow"><div><i class="dot" style="background:${SLEEVE[r.key].color}"></i><b>${r.t}</b>
       <div class="muted small">${sleeveName(r.key)} · ${pc(r.w, 0)}</div></div>
-      <div class="r"><b>${r.shares} × ${usd(r.price)}</b><div class="muted small">${usd(r.cost)} + ${t("buy_fee").toLowerCase()} ${usd(r.fee)}</div></div></div>`).join("") || `<p class="muted">—</p>`}</div>
+      <div class="r"><b>${r.shares} × ${usd(r.price)}</b><div class="muted small">${E.noFee(r.t) ? `${usd(r.cost)} · ${t("buy_in_inzhur")}` : `${usd(r.cost)} + ${t("buy_fee").toLowerCase()} ${usd(r.fee)}`}</div></div></div>`).join("") || `<p class="muted">—</p>`}</div>
     <div class="buysum"><span>${t("buy_total")}</span><b>${usd(plan.cost + plan.fee)}</b></div>
     <div class="buysum muted"><span>${t("buy_left")}</span><span>${usd(plan.left)}</span></div>
     <p class="small ${plan.feePct > 0.01 ? "warn" : "muted"}">${t("buy_fee_pct", { p: num(plan.feePct * 100, 2) })}.${plan.feePct > 0.01 ? " " + t("buy_fee_high") : ""}</p>
-    ${plan.skipped.length ? `<p class="hint">${t("buy_skipped", { t: plan.skipped.join(", ") })}</p>` : ""}
+    ${plan.skipped.length ? `<p class="hint">${t("buy_skipped", { t: plan.skipped.map(realTicker).join(", ") })}</p>` : ""}
     ${plan.tooExpensive.length ? `<p class="hint">${t("buy_expensive", { t: plan.tooExpensive.join(", ") })}</p>` : ""}
     ${noPrice ? `<p class="hint warn">${t("buy_noprice")}</p>` : ""}
     ${st.market ? `<p class="hint">${t("prices_as_of", { d: st.market.as_of })}${a.currency !== "USD" && st.market.fx?.[a.currency] ? " · " + t("fx_note", { r: num(st.market.fx[a.currency], 2), c: a.currency }) : ""}</p>` : ""}
@@ -792,9 +809,9 @@ app.addEventListener("click", async e => {
     if (act === "dellot") { if (!confirm(t("hd_del_q"))) return; st.profile.lots = st.profile.lots.filter(l => l.id !== v); changed(); return; }
     if (act === "resetmodel") { rebuild(); changed(); return; }
     if (act === "record") {
-      const plan = E.buyPlan(P(), A(), toUSD(st.buyAmt), pos().byClass, prices());
+      const plan = E.buyPlan(P(), A(), toUSD(st.buyAmt), pos().byClass, buyPrices());
       const today = new Date().toISOString().slice(0, 10);
-      for (const r of plan.rows) if (r.shares) st.profile.lots.push({ id: lotId(), t: r.t, qty: r.shares, px: +r.price.toFixed(4), fee: +r.fee.toFixed(2), date: today });
+      for (const r of plan.rows) if (r.shares) st.profile.lots.push({ id: lotId(), t: realTicker(r.t), qty: r.shares, px: +r.price.toFixed(4), fee: +r.fee.toFixed(2), date: today });
       st.msg = t("buy_recorded"); changed(); return;
     }
     if (act === "export") {

@@ -39,10 +39,33 @@ export function recalc(box) {
 const promise = (rows) => `<table class="tbl promise"><thead><tr><th></th><th class="r">${L() === "uk" ? "Обіцяють / звітують" : "Promised / reported"}</th><th class="r">${L() === "uk" ? "Реалістично" : "Realistic"}</th></tr></thead>
   <tbody>${rows.map(r => `<tr><td>${r[0]}</td><td class="r">${r[1]}</td><td class="r"><b>${r[2]}</b></td></tr>`).join("")}</tbody></table>`;
 
+// Live tables from the daily snapshot (data/market.json → ua), filled from the public Inzhur site.
+const n2 = v => v == null ? "—" : Number(v).toLocaleString(L() === "uk" ? "uk-UA" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dmy = s => s ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4) : "";
+function liveOvdp(m) {
+  const uk = L() === "uk", ua = m?.ua, list = ua?.ovdp || [];
+  if (!list.length) return null;
+  return { id: "live", title: uk ? `Ставки сьогодні в Inzhur · ${dmy(ua.as_of)}` : `Today's rates in Inzhur · ${dmy(ua.as_of)}`, span: "full", html: `<div class="tblwrap"><table class="tbl">
+    <thead><tr><th>ISIN</th><th>${uk ? "Погашення" : "Maturity"}</th><th class="r">${uk ? "Дохідність" : "Yield"}</th><th class="r">${uk ? "Ціна, ₴" : "Price, UAH"}</th></tr></thead><tbody>
+    ${list.map(b => `<tr><td>${b.isin}</td><td>${dmy(b.mat)}</td><td class="r"><b>${b.ytm != null ? n2(b.ytm) + "%" : "—"}</b></td><td class="r">${n2(b.buy)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="hint">${uk ? "Оновлюється щодня автоматично з" : "Updated daily from"} ${link(ua.src, "inzhur.reit")}. ${uk ? "Дохідність — у гривні, до погашення, без податку." : "Yield in UAH to maturity, tax-free."}</p>` };
+}
+function liveFunds(m) {
+  const uk = L() === "uk", ua = m?.ua, f = ua?.funds || {};
+  if (!Object.keys(f).length) return null;
+  const names = { "INZHUR-REIT": "Inzhur REIT", "INZHUR-ENERGY": "Inzhur Energy", "INZHUR-MILTECH": "Inzhur MilTech" };
+  const promised = { "INZHUR-REIT": "9,5% USD", "INZHUR-ENERGY": "15% USD", "INZHUR-MILTECH": "25–29% UAH" };
+  const real = { "INZHUR-REIT": "6–8% USD", "INZHUR-ENERGY": "8–10% USD", "INZHUR-MILTECH": "≈ 10–14% USD" };
+  return { id: "live", title: uk ? `Ціни сьогодні · ${dmy(ua.as_of)}` : `Prices today · ${dmy(ua.as_of)}`, span: "full", html: `<div class="tblwrap"><table class="tbl">
+    <thead><tr><th>${uk ? "Фонд" : "Fund"}</th><th class="r">${uk ? "Купівля, ₴" : "Buy, UAH"}</th><th class="r">${uk ? "Викуп, ₴" : "Sell, UAH"}</th><th class="r">${uk ? "Обіцяють" : "Promised"}</th><th class="r">${uk ? "Реально" : "Realistic"}</th></tr></thead><tbody>
+    ${Object.entries(f).map(([k, v]) => `<tr><td>${names[k] || k}</td><td class="r">${n2(v.buy)}</td><td class="r">${n2(v.sell)}</td><td class="r">${promised[k] || ""}</td><td class="r"><b>${real[k] || ""}</b></td></tr>`).join("")}</tbody></table></div>
+    <p class="hint">${uk ? "Ціни оновлюються щодня автоматично з" : "Prices update daily from"} ${link(ua.src, "inzhur.reit")}. ${uk ? "«Реально» — наша оцінка після девальвації гривні й ризиків, не обіцянка." : "“Realistic” is our estimate after hryvnia devaluation and risks, not a promise."}</p>` };
+}
+
 export const LIB = {
-  ovdp() {
+  ovdp(m) {
     const uk = L() === "uk";
-    return [
+    return [liveOvdp(m),
       { id: "what", title: uk ? "Що це" : "What it is", html: uk
         ? `<p>ОВДП — облігації внутрішньої державної позики: ви позичаєте гроші державі Україна під фіксовану ставку до дати погашення. Бувають гривневі й валютні (USD, EUR). Дохід фізичних осіб від ОВДП не оподатковується (ні ПДФО, ні військовий збір).</p>
            <p>Ставка фіксується в момент покупки й не змінюється до погашення. Продати раніше можна, але за ринковою ціною — вона може бути нижчою.</p>`
@@ -95,9 +118,9 @@ export const LIB = {
       { id: "src", title: uk ? "Джерела" : "Sources", html: sources([["https://cbonds.com/bonds/1861405/", "Cbonds — FFSPC 10% 2027"], ["https://finspot.kz/market/bonds/aix/FFSPC1.1228", "Finspot — FFSPC1.1228"], ["https://fbroker.kz/news/48991-obligacii-s-doxodnostiu-do-9-godovyx-v-usd-freedom-finance-spc-ffspc10329-ru-2", "Freedom Broker — FFSPC1.0329"]]) },
     ];
   },
-  inzhur() {
+  inzhur(m) {
     const uk = L() === "uk";
-    return [
+    return [liveFunds(m),
       { id: "what", title: uk ? "Що це" : "What it is", span: "full", html: uk
         ? `<p>Inzhur REIT — український фонд нерухомості: купуєте сертифікати (≈ 11,5 грн за штуку), фонд володіє комерційною нерухомістю (ТРЦ, склади, магазини) і щомісяця ділиться орендним доходом.</p>
            <p>Як інвестувати: застосунок Inzhur, мінімальна сума невелика. Купівля — за вартістю чистих активів (ВЧА) + 1%, продаж — за ВЧА (з 2026 року). Дивіденди — щомісяця в гривнях за курсом НБУ, податки фонд утримує сам.</p>`

@@ -67,6 +67,67 @@ def at(rows, date, after=True):
     return (cand[0] if after else cand[-1])[2]
 
 
+INZHUR_URL = "https://www.inzhur.reit/"
+INZHUR_FUNDS = {21: "INZHUR-REIT", 13: "INZHUR-ENERGY", 48: "INZHUR-MILTECH"}   # asset ids on inzhur.reit
+
+
+def devalue(raw):
+    """Decode the flat 'devalue' JSON the Inzhur site embeds (values are indexes into one array)."""
+    a = json.loads(raw)
+    memo = {}
+
+    def h(i):
+        if not isinstance(i, int) or i < 0:
+            return None
+        if i in memo:
+            return memo[i]
+        v = a[i]
+        if isinstance(v, list):
+            if v and isinstance(v[0], str):
+                if v[0] == "Map":
+                    r = {}
+                    memo[i] = r
+                    for k in range(1, len(v), 2):
+                        r[str(h(v[k]))] = h(v[k + 1])
+                    return r
+                return v[1] if v[0] == "Date" and len(v) > 1 else None
+            r = []
+            memo[i] = r
+            r.extend(h(x) for x in v)
+            return r
+        if isinstance(v, dict):
+            r = {}
+            memo[i] = r
+            for k, x in v.items():
+                r[k] = h(x)
+            return r
+        return v
+    return h(0)
+
+
+def inzhur():
+    """Public prices on inzhur.reit: the funds (REIT, Energy, MilTech) and the OVDP bonds it sells, with yields."""
+    req = urllib.request.Request(INZHUR_URL, headers=UA)
+    html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "ignore")
+    m = re.search(r'<script class="it-astro-state" type="application/json\+devalue">(.*?)</script>', html, re.S)
+    state = devalue(m.group(1))
+    assets = state.get("@inox-tools/request-nanostores:assets") or []
+    funds, bonds = {}, []
+    for x in assets:
+        d = x.get("details") or {}
+        p = d.get("prices") or {}
+        if x.get("status") != "active" or not p.get("buyUAH"):
+            continue
+        if x.get("type") == "fund" and x.get("id") in INZHUR_FUNDS:
+            funds[INZHUR_FUNDS[x["id"]]] = {"buy": p["buyUAH"], "sell": p.get("sellUAH"), "buyUSD": p.get("buyUSD"), "sellUSD": p.get("sellUSD")}
+        elif x.get("type") == "bond" and d.get("isin"):
+            rr = d.get("returnRates") or {}
+            bonds.append({"isin": d["isin"], "mat": (d.get("maturityDate") or "")[:10], "buy": p["buyUAH"], "sell": p.get("sellUAH"),
+                          "buyUSD": p.get("buyUSD"), "sellUSD": p.get("sellUSD"), "ytm": rr.get("buy")})
+    bonds.sort(key=lambda b: b["mat"])
+    return funds, bonds
+
+
 def main():
     try:
         old = json.loads(OUT.read_text())
@@ -147,6 +208,21 @@ def main():
             out["stats"] = {"vol": vol, "corr": corr, "weeks": n}
 
     out["hist"] = hist
+
+    # Ukrainian assets from the Inzhur site (kept from the last run if the site is down)
+    out["ua"] = old.get("ua", {})
+    try:
+        funds, bonds = inzhur()
+        today = dt.date.today().isoformat()
+        if funds or bonds:
+            out["ua"] = {"as_of": today, "src": INZHUR_URL, "funds": funds, "ovdp": bonds}
+        for t, f in funds.items():   # value holdings at the price Inzhur buys back at
+            out["prices"][t] = {"px": f["sell"], "cur": "UAH", "usd": round(f["sellUSD"], 6), "date": today}
+        for b in bonds:
+            out["prices"][b["isin"]] = {"px": b["sell"], "cur": "UAH", "usd": round(b["sellUSD"], 4), "date": today}
+    except Exception as e:  # noqa: BLE001
+        print("inzhur fail", e, file=sys.stderr)
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print("wrote", OUT, len(out["prices"]), "prices", file=sys.stderr)
