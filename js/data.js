@@ -145,8 +145,8 @@ SLEEVES.push(
   },
   { key: "cash", proxy: "BIL", ret: 0.0, vol: 0.0, kind: "cash", color: "#6b7280", holdingOnly: true, regions: { us: 1 }, currencies: CUR_USD, options: [] },
   {
-    key: "energy", proxy: "SPY", beta: 0.9, ret: 0.06, vol: 0.25, kind: "equity", color: "#a15c2e", holdingOnly: true,
-    sectors: { energy: 1 }, regions: R_US, currencies: CUR_USD, options: [{ acc: "IUES", dist: "XLE" }, { acc: "SXLE", dist: "VDE" }],
+    key: "energy", proxy: "SPY", beta: 0.9, ret: 0.06, vol: 0.25, kind: "equity", color: "#a15c2e",   // optional in the target, off by default
+    sectors: { energy: 1 }, regions: R_US, currencies: CUR_USD, options: [{ acc: "SXLE", dist: "XLE" }, { acc: "IUES", dist: "VDE" }],
   },
   {
     key: "tech", proxy: "SPY", beta: 1.2, ret: 0.07, vol: 0.24, kind: "equity", color: "#3d58b8", holdingOnly: true,
@@ -224,10 +224,10 @@ export const EXTRA = {
   ETHA:  { y: "ETHA", cls: "crypto", name: "iShares Ethereum Trust ETF" },
   TON:   { y: "TON11419-USD", cls: "crypto", name: "Toncoin", coin: true },
   SOL:   { y: "SOL-USD", cls: "crypto", name: "Solana", coin: true },
-  SXLE:  { y: "SXLE.L", cls: "energy", name: "SPDR S&P US Energy Select Sector UCITS ETF (Acc)", ter: 0.15, type: "acc" },
-  IUES:  { y: "IUES.L", cls: "energy", name: "iShares S&P 500 Energy Sector UCITS ETF (Acc)", ter: 0.15, type: "acc" },
-  XLE:   { y: "XLE", cls: "energy", name: "Energy Select Sector SPDR ETF", ter: 0.08, type: "dist" },
-  VDE:   { y: "VDE", cls: "energy", name: "Vanguard Energy ETF", ter: 0.09, type: "dist" },
+  SXLE:  { y: "SXLE.L", cls: "energy", name: "SPDR S&P US Energy Select Sector UCITS ETF (Acc)", ter: 0.15, type: "acc", ex: "LSE", dom: "IE" },
+  IUES:  { y: "IUES.L", cls: "energy", name: "iShares S&P 500 Energy Sector UCITS ETF (Acc)", ter: 0.15, type: "acc", ex: "LSE", dom: "IE" },
+  XLE:   { y: "XLE", cls: "energy", name: "Energy Select Sector SPDR ETF", ter: 0.08, type: "dist", ex: "NYSE", dom: "US" },
+  VDE:   { y: "VDE", cls: "energy", name: "Vanguard Energy ETF", ter: 0.09, type: "dist", ex: "NYSE", dom: "US" },
   IXC:   { y: "IXC", cls: "energy", name: "iShares Global Energy ETF", ter: 0.40, type: "dist" },
   SXLK:  { y: "SXLK.L", cls: "tech", name: "SPDR S&P US Technology Select Sector UCITS ETF (Acc)", ter: 0.15, type: "acc" },
   IUIT:  { y: "IUIT.L", cls: "tech", name: "iShares S&P 500 Information Technology Sector UCITS ETF (Acc)", ter: 0.15, type: "acc" },

@@ -67,6 +67,23 @@ export function buildPortfolio(a, level) {
   return { level, sleeves, edited: false };
 }
 
+// Keep only the n biggest parts of the target (parts the person already owns go first) and share the rest out
+// among them in proportion. Crypto never grows past its own weight. n = 0 → no limit.
+export function limitFunds(p, n, held = {}) {
+  const on = SLEEVES.filter(s => p.sleeves[s.key]?.on && p.sleeves[s.key].w > 0);
+  if (!n || on.length <= n) return p;
+  const w = k => p.sleeves[k].w, owns = k => (held[k] || 0) > 0 ? 1 : 0;
+  const keep = [...on].sort((a, b) => owns(b.key) - owns(a.key) || w(b.key) - w(a.key)).slice(0, n).map(s => s.key);
+  for (const s of on) if (!keep.includes(s.key)) p.sleeves[s.key].on = false;
+  // the kept parts add up to 100%: crypto keeps its weight, the others share the rest in proportion
+  const grow = keep.filter(k => k !== "crypto"), base = grow.reduce((t, k) => t + w(k), 0) || 1;
+  let left = 100 - (keep.includes("crypto") ? w("crypto") : 0);
+  const room = left;
+  grow.forEach((k, i) => { const nw = i === grow.length - 1 ? left : Math.round(room * w(k) / base); p.sleeves[k].w = nw; left -= nw; });
+  p.edited = true;
+  return p;
+}
+
 export function fundOf(sleeveKey, st, shareClass) {
   const opt = SLEEVE[sleeveKey].options[st.opt || 0] || SLEEVE[sleeveKey].options[0];
   if (!opt) return null;
@@ -99,7 +116,7 @@ export function stats(p, shareClass, market) {
   let ret = 0, varr = 0, ter = 0, wVolSum = 0;
   for (const x of ws) {
     const px = x.sleeve.proxy;
-    const f = FUNDS[fundOf(x.key, p.sleeves[x.key], shareClass)];
+    const tk = fundOf(x.key, p.sleeves[x.key], shareClass), f = FUNDS[tk] || EXTRA[tk];
     ret += x.w * sleeveRet(x.sleeve);
     ter += x.w * (f?.ter ?? (x.sleeve.holdingOnly ? 0.1 : 0)) / 100;
     wVolSum += x.w * sleeveVol(x.sleeve, market);

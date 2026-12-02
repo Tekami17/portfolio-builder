@@ -1,5 +1,5 @@
 // Offline support: app shell is cached; market data is network-first; Supabase calls are never cached.
-const VERSION = "pb-v13";
+const VERSION = "pb-v14";
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/i18n.js", "js/data.js", "js/engine.js", "js/charts.js", "js/store.js", "js/config.js", "js/library.js",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"];

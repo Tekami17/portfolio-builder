@@ -73,7 +73,9 @@ function newProfile() {
 function rebuild() {
   const rp = E.riskProfile(A());
   st.profile.portfolio = E.buildPortfolio(A(), rp.level);
+  if (A().maxFunds) E.limitFunds(st.profile.portfolio, A().maxFunds, heldByClass());
 }
+const heldByClass = () => { try { return pos().byClass; } catch { return {}; } };
 
 // ---------- boot ----------
 async function boot() {
@@ -507,6 +509,9 @@ const PAGES = {
     return {
       intro: t("edit_p"),
       sections: [
+        { id: "count", title: t("ed_count"), info: t("ed_count_p"), span: "full", html: `<div class="countrow"><label class="inline">${t("ed_count_l")}
+          <select data-act="maxfunds">${[0, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}" ${(A().maxFunds || 0) === n ? "selected" : ""}>${n ? n : t("ed_count_all")}</option>`).join("")}</select></label>
+          <span class="muted small">${t("ed_count_now", { n: E.weights(P()).length })}</span></div>` },
         { id: "live", title: t("ed_result"), html: `<div id="live">${liveEdit()}</div>` },
         { id: "sliders", title: t("ed_weights"), html: `<div id="sliders">${MODEL_SLEEVES.map(s => sliderRow(s)).join("")}</div>
           <div class="totalrow"><span>${t("total")}: <b id="total">${num(E.rawTotal(P()))}%</b></span>
@@ -668,7 +673,7 @@ function levelBar(l) { return `<div class="lbar">${[1, 2, 3, 4, 5].map(i => `<i 
 
 function fundCard(x) {
   const s = x.sleeve, ps = P().sleeves[x.key], opt = s.options[ps.opt || 0], used = E.fundOf(x.key, ps, A().shareClass);
-  const f = FUNDS[used], pr = st.market?.prices?.[used];
+  const f = FUNDS[used] || EXTRA[used], pr = st.market?.prices?.[used];
   const pair = `<span class="pair"><span class="${opt.acc === used ? "on" : ""}">${opt.acc || "—"}</span> / <span class="${opt.dist === used ? "on" : ""}">${opt.dist || "—"}</span></span>`;
   const notes = [opt.noAccNote ? t("no_acc", { t: opt.dist }) : "", opt.noPayout ? t("no_payout") : "", opt.eur ? t("eur_note") : "", opt.devOnly ? t("dev_note") : ""].filter(Boolean);
   return `<div class="card fundrow"><div class="fr-l"><i class="dot big" style="background:${s.color}"></i><div>
@@ -967,6 +972,11 @@ app.addEventListener("change", e => {
     const sec = $(`section[data-id="${id}"]`);
     if (sec) sec.style.display = el.checked ? "" : "none"; else draw();
     return;
+  }
+  if (el.dataset.act === "maxfunds") {
+    A().maxFunds = +el.value;
+    if (A().maxFunds) E.limitFunds(P(), A().maxFunds, heldByClass()); else rebuild();
+    changed(); return;
   }
   if (el.dataset.act === "toggle") {
     const ps = P().sleeves[el.dataset.k]; ps.on = el.checked;

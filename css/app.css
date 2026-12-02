@@ -295,3 +295,4 @@ details.mini label { display: block; margin: 6px 0; }
 input[type=date] { color-scheme: dark; min-height: 44px; }
 @media (max-width: 560px) { .hm { display: none; } .seg.tmodes button { font-size: 13px; padding: 8px 4px; } .tbl.pos-t td, .tbl.hist td { white-space: normal; } }
 .tbl td.nowrap { white-space: nowrap !important; }
+.countrow { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; } .countrow .inline { margin: 0; } .countrow select { width: auto; margin: 0; }

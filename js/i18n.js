@@ -183,6 +183,7 @@ const uk = {
 
   // edit
   edit_p: "Рухайте повзунки — усе перераховується одразу. Сума має бути 100%.",
+  ed_count: "Скільки інструментів", ed_count_l: "Тримати не більше", ed_count_all: "без обмеження", ed_count_now: "Зараз у цілі: {n}", ed_count_p: "Залишаємо найбільші частки; те, що у вас уже є, — в першу чергу. Звільнені відсотки розподіляються між ними пропорційно. «Без обмеження» повертає модель.",
   total: "Разом", normalize: "Звести до 100%", reset_model: "Скинути до моделі",
   include: "Включити", swap: "Фонд", warnings: "Попередження", no_warnings: "Без попереджень — портфель збалансований.",
   w_total: "Сума ваг {t}% — розрахунки ведуться так, ніби її зведено до 100%.",
@@ -479,6 +480,7 @@ const en = {
   using: "Using", alt: "Alternative",
 
   edit_p: "Move the sliders — everything recalculates instantly. Weights should add up to 100%.",
+  ed_count: "How many instruments", ed_count_l: "Keep at most", ed_count_all: "no limit", ed_count_now: "Now in the target: {n}", ed_count_p: "We keep the biggest parts, the ones you already own first, and share the freed percent among them in proportion. “No limit” restores the model.",
   total: "Total", normalize: "Scale to 100%", reset_model: "Reset to model",
   include: "Include", swap: "Fund", warnings: "Warnings", no_warnings: "No warnings — the portfolio is balanced.",
   w_total: "Weights add up to {t}% — calculations treat them as if scaled to 100%.",
