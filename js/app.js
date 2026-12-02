@@ -236,6 +236,14 @@ function brokerFields() {
       <label>${t("fee_min")}<input type="number" step="0.1" min="0" data-fee="min" value="${a.fees.min}"></label></div>`;
 }
 
+// Supabase returns the QR as "data:image/svg+xml;utf-8,<svg ...>" with raw quotes; encode it so it is a valid image URL.
+function qrSrc(q) {
+  q = String(q || "");
+  const i = q.indexOf("<svg");
+  if (i >= 0) return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(q.slice(i));
+  return q;
+}
+
 // ---------- app shell ----------
 function curTab() { let h = location.hash.replace("#/", ""); if (h === "funds") h = "lib_etf"; return TABS.includes(h) ? h : "overview"; }
 const navIcon = g => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${g.icon}</svg>`;
@@ -713,7 +721,7 @@ async function paintMfa() {
   try {
     if (st.enroll) {
       el.innerHTML = `<p class="small">${t("ac_2fa_scan")}</p>
-        <div class="qr"><img alt="QR" src="${st.enroll.totp.qr_code}"></div>
+        <div class="qr"><img alt="QR" src="${esc(qrSrc(st.enroll.totp.qr_code))}"></div>
         <p class="small muted">${t("ac_secret")}: <code>${esc(st.enroll.totp.secret)}</code></p>
         <form data-form="enroll" class="stack"><label>${t("ac_2fa_enter")}<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required class="code"></label>
         <div class="btnrow"><button class="btn primary">${t("verify")}</button><button type="button" class="btn ghost" data-act="enroll-cancel">${t("cancel")}</button></div></form>`;
