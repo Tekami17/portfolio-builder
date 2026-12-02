@@ -244,8 +244,10 @@ function shell() {
   return `<header class="top">${logo()}<b class="brand">${t("app")}</b><span id="savestate" class="muted small">${st.saveState}</span>
       <span class="grow"></span>${langSwitch()}</header>
     <div class="layout">
-    <nav class="side">${GROUPS.map(g => `<a href="#/${g.tabs[0]}" class="${g === grp ? "on" : ""}">${navIcon(g)}<span>${t("g_" + g.key)}</span></a>
-      ${g.tabs.length > 1 && g === grp ? `<div class="sub">${g.tabs.map(x => `<a href="#/${x}" class="${x === tab ? "on" : ""}">${t("t_" + x)}</a>`).join("")}</div>` : ""}`).join("")}</nav>
+    <nav class="side">${GROUPS.map(g => g.tabs.length === 1
+      ? `<a href="#/${g.tabs[0]}" class="top1 ${g === grp ? "on" : ""}">${navIcon(g)}<span>${t("g_" + g.key)}</span></a>`
+      : `<div class="ghead ${g === grp ? "on" : ""}">${navIcon(g)}<span>${t("g_" + g.key)}</span></div>
+        <div class="sub">${g.tabs.map(x => `<a href="#/${x}" class="${x === tab ? "on" : ""}">${t("t_" + x)}</a>`).join("")}</div>`).join("")}</nav>
     <main id="main">${flash()}${st.demo ? `<div class="alert small">${t("demo_note")}</div>` : ""}<div id="tab">${page(tab)}</div>
       <p class="fine">${t("disclaimer_short")} <a href="#/learn">${t("ln_disc")}</a></p></main></div>
     <nav class="bottom">${GROUPS.map(g => `<a href="#/${g === grp ? tab : g.tabs[0]}" class="${g === grp ? "on" : ""}">${navIcon(g)}<span>${t("gs_" + g.key)}</span></a>`).join("")}</nav>`;
@@ -262,7 +264,8 @@ function page(tab) {
       ${secs.filter(x => x.title).map(x => `<label class="check"><input type="checkbox" data-sec="${tab}:${x.id}" ${hid.includes(x.id) ? "" : "checked"}> ${x.title}</label>`).join("")}
       ${hid.length ? `<button class="link" data-act="showall" data-v="${tab}">${t("view_all")}</button>` : ""}</div></details>` : "";
   const shown = secs.filter(x => !hid.includes(x.id));
-  return `<div class="phead"><div><h1>${t("t_" + tab)} ${info(pg.intro)}</h1></div>${menu}</div>
+  const crumb = grp.tabs.length > 1 ? `<div class="crumb">${t("g_" + grp.key)} <span>›</span> ${t("t_" + tab)}</div>` : "";
+  return `<div class="phead"><div>${crumb}<h1>${t("t_" + tab)} ${info(pg.intro)}</h1><p class="muted">${t("pd_" + tab)}</p></div>${menu}</div>
     ${grp.tabs.length > 1 ? `<div class="subtabs">${grp.tabs.map(x => `<a href="#/${x}" class="${x === tab ? "on" : ""}">${t("t_" + x)}</a>`).join("")}</div>` : ""}
     ${pg.head || ""}
     <div class="grid">${shown.map(x => x.bare
@@ -286,7 +289,7 @@ const useActual = () => st.basis !== "model" && hasActual();
 const BP = () => useActual() ? E.actualPortfolio(pos()) : P();      // portfolio the analysis tabs look at
 function basisSwitch() {
   if (!hasActual()) return "";
-  return `<div class="seg basis">${["actual", "model"].map(b => `<button class="${(useActual() ? "actual" : "model") === b ? "on" : ""}" data-act="basis" data-v="${b}">${t("basis_" + b)}</button>`).join("")}</div>`;
+  return `<div class="basisrow"><span class="muted small">${t("basis_l")}</span><div class="seg basis">${["actual", "model"].map(b => `<button class="${(useActual() ? "actual" : "model") === b ? "on" : ""}" data-act="basis" data-v="${b}">${t("basis_" + b)}</button>`).join("")}</div></div>`;
 }
 function prices() {
   const out = {};
@@ -447,9 +450,9 @@ const PAGES = {
           : hero(donut(slices(), { small: true }), `<p class="muted small">${t("ov_add_p")}</p><a class="btn small primary" href="#/holdings">${t("ov_add")}</a>`) },
         { id: "next", title: t("ov_next"), html: nextSteps() },
         { id: "goal", title: t("ov_goal"), html: kpis(s) },
-        ps.value && { id: "alloc", title: t("ov_what"), html: `${donut(slices(), { small: true })}<a class="btn small ghost" href="#/portfolio">${t("t_portfolio")}</a>` },
-        { id: "risk", title: t("ov_level"), html: levelBlock(rp) },
-        { id: "reality", title: t("rc_title"), cls: realityBad() ? "warn-card" : "", html: realityCard() },
+        { id: "go", title: t("ov_go"), span: "full", bare: true, html: `<div class="golinks">${["holdings", "buy", "forecast", "stress", "divers", "lib_etf", "portfolio", "profile"].map(x =>
+          `<a href="#/${x}"><b>${x === "lib_etf" ? t("g_library") : t("t_" + x)}</b><span>${t("pd_" + x)}</span></a>`).join("")}</div>` },
+        realityBad() && { id: "reality", title: t("rc_title"), cls: "warn-card", html: realityCard() },
       ].filter(Boolean),
     };
   },
